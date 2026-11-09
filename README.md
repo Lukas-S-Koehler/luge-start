@@ -15,6 +15,20 @@ pip install -r requirements.txt
 python main.py
 ```
 
+**Windows (PowerShell):** `python3` usually does not exist there (it is a Microsoft Store stub). Use `py` or `python`:
+
+```powershell
+git clone <repo-url> luge-start; cd luge-start
+py -3 -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+python main.py
+```
+
+- If `python`/`py` is not found, install Python 3.10+ from python.org, tick "Add python.exe to PATH", open a new terminal.
+- If `python` opens the Microsoft Store, switch off the "python.exe" and "python3.exe" entries in Settings → Apps → Advanced app settings → App execution aliases.
+- If `activate` is blocked by the execution policy, run once: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+
 Tkinter check: `python -c "import tkinter"`. If it fails: macOS Homebrew `brew install python-tk`, Debian/Ubuntu `sudo apt install python3-tk`; the python.org installers for macOS and Windows include it.
 
 Recordings are not in git. Copy the team's video and IMU files from the shared Drive folder into `data/` (see `data/README.md`).
