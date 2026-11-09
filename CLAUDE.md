@@ -1,0 +1,83 @@
+# Luge Start: project context for Claude
+
+You are helping a small MCI student team (2-3 people, `[CONFIRM]` names) build the semester project of **Device Development in Top-Class Sports** (WS2026, code MGST-B-5-GES-GES-ILV, lecturers Bernhard Hollaus and Martin Nocker). Read this file fully at the start of every session. Then read `docs/requirements-tracker.md` (what is done) and the doc the task touches. Do not load every doc.
+
+## The one thing that is graded
+100 % of the course grade is a **Factory Acceptance Test (FAT) on 10 Dec 2026**: the team presents the system to the two lecturers, who play an **athlete and a coach** (and are also the client). They run tests to see **whether the requirements are fulfilled**. So:
+- **Functionality is what counts.** A plain system that works end to end on a fresh recording beats a clever, half-working one.
+- **Every team member must understand every part.** AI use is allowed, but each person must be able to say what each part does and why. Assume the lecturers ask "how does this work?" about any file.
+- Robustness matters: the FAT is run on conditions the team has not rehearsed (new recording, new lighting, marker partly hidden). See `docs/fat-rehearsal.md`.
+
+## What the system must do
+Synchronise two data streams of a luge start and show them together in a GUI.
+1. Video (laptop camera): track a marker, giving luge position `x(t)`, `y(t)` per frame.
+2. IMU (Xsens DOT): acceleration and angular rate of the starting movement.
+3. Find the same physical event in both signals (video: "maximum extension" / latest local minimum of `x` before the final push; IMU: the matching turning point) and **shift the time axis** so they line up.
+4. Show the synchronised signals in a Tkinter GUI (measurement tab).
+
+Requirements (weights as given by the lecturers; source `03_Source/.../mci-luge-start/README.md`, slides 03 and 04):
+
+| ID | Requirement | Weight | MoSCoW |
+|---|---|---|---|
+| M1 | IMU: measure the starting movement, alpha and omega in x-z (wording from the README, meaning `[CONFIRM]`) | 30 % | Must |
+| M2 | Camera and marker: measure the starting movement, x and y | 30 % | Must |
+| M3 | Synchronise the two measurements | 9 % | Must |
+| M4 | GUI with a measurement tab showing the synchronised signals | 9 % | Must |
+| O1 | Embed a synchronised video in the measurement tab | 8 % | Optional |
+| O2 | Save button: save video and signals in a unique form | 8 % (README) or 6 % (slide 16) `[CONFIRM]` | Optional |
+| O3 | Set markers in the signals (e.g. "1st push on the ice"); saved with video and signals | 6 % | Optional |
+| O4 | Analysis tab: save, load and visualise measurements | 8 % | Optional |
+| O5 | Video player: jump to a frame, vertical line in the signals shows where you are | 8 % | Optional |
+| O6 | Pose estimation in the analysis tab | 8 % | Optional |
+| O7 | Own ideas: **talk to the lecturers first** | `[CONFIRM]` | Optional |
+
+Must-haves are 78 %. How the optionals add up (they exceed 100 %) and whether the total is capped is `[CONFIRM]` with the lecturers. Boundary conditions: 2-3 people per team, reference all third-party code.
+
+## Working rules (the team's agreement)
+1. **MVP before everything.** Order: (a) get IMU data into Python and plot it, (b) get video data in and track the marker, (c) a window that plots something, (d) combine into one standalone program, (e) sync, (f) optionals one at a time, cheapest first. Do not start an optional while a Must is unreliable.
+2. **Smallest thing that works.** Plain Python: numpy, OpenCV, scipy, matplotlib, tkinter, pandas. Ask before adding a dependency and say why.
+3. **One small step per change.** Write it, run it on real or synthetic data, show the result, then move on. Never rewrite several modules in one go.
+4. **Explain as you build (the understanding rule).** After writing or changing a non-trivial piece, give: what it does in plain words, the data in and out with units, why this approach, what breaks it. Then ask **three oral-style questions** and let the person answer. Record the outcome in `docs/understanding-log.md`. **Only the person ticks "understood", never Claude.** `/explain` and `/quiz` automate this.
+5. **Readable code.** Short functions, domain names, units in names (`t_s`, `x_px`, `acc_ms2`), comments say *why*. No cleverness a team member cannot explain.
+6. **Reference third-party code** in the file and in `docs/references.md` (course requirement). Notebooks in `notebooks/` come from the course starter repo.
+7. **Log AI use** in `docs/ai-use-log.md` (what, which files, who understood it). MCI's AI regulations (Academic Walkthrough) apply and non-compliance is graded negatively; the exact rules for this course are `[CONFIRM]`. Never present AI output as understood when it is not.
+8. **No invented facts.** Do not guess the Xsens CSV columns, sampling rates, camera frame rate or thresholds. Read the real file, print it, and write what you saw into `docs/decisions.md`. Mark assumptions `[CONFIRM]`.
+9. **Fail visibly.** Marker lost, IMU file in the wrong format, no sync event found: the GUI shows a clear message and keeps running.
+10. **Data stays out of git.** Videos and IMU recordings live in the team's Google Drive and are copied into `data/` (git-ignored). Only tiny synthetic samples may be committed. The repo is **private** (it contains course material and a photo of named athletes).
+
+## Technical background (from the lecturers' slides, so we know what to expect)
+- **IMU integration drifts.** Integrating acceleration twice to get position grows without bound. Use the IMU for events, accelerations and angular rates, not for position.
+- **Camera tracking is noisy.** Raw `x(t)` needs filtering before extremes are detected.
+- Synchronisation is a **pure time shift**: shapes stay, only the timeline moves. The lecturers' concept demo is `reference/luge-start-sync-demo.html` (synthetic data, event = latest local minimum of `x` before the final push, aligned with the velocity turning point).
+- Starter notebooks in `notebooks/`: `00` coloured-marker tracking (HSV threshold, contours), `01` ArUco (more robust, ID-coded, `DICT_6X6_250`, marker 42), `02` Tkinter step by step (labels, buttons, matplotlib embed, tabs, markers, save).
+- Video timing pitfall: a webcam's reported fps is often wrong. Compute time per frame carefully and check against the real video length (`docs/decisions.md`).
+- IMU timing pitfall: the IMU has its own clock and starts at an unknown time relative to the video. That unknown offset is exactly what M3 solves.
+
+## Structure
+```
+main.py                 entry point (python main.py)
+lugestart/
+  models.py             data contracts: MarkerTrack, ImuRecording, Event, SyncResult
+  video_tracking.py     video -> MarkerTrack
+  imu.py                IMU file -> ImuRecording
+  events.py             find the sync event in each signal
+  sync.py               event times -> time offset
+  gui.py                Tkinter app
+notebooks/              course starter notebooks and our experiments
+data/                   local recordings (git-ignored)
+reference/              lecturers' demo and photo
+docs/                   requirements, architecture, decisions, FAT, understanding log
+.claude/commands/       /explain /quiz /status /fat-drill
+```
+Modules are currently **stubs with contracts**; nothing is implemented yet.
+
+## Where things are
+- Requirements and evidence: `docs/requirements-tracker.md`
+- Architecture and data contracts: `docs/architecture.md`
+- Open design decisions with recommended defaults: `docs/decisions.md`
+- Plan to the FAT: `docs/mvp-plan.md`; rehearsal and checklist: `docs/fat-rehearsal.md`
+- Course info, lecture dates, slide extract: `docs/course-context/`
+- Second device and GitHub: `docs/second-device-setup.md`
+
+## Status (update at the end of each session)
+- 2026-11-09: repo scaffolded from the course starter plus slide analysis. No code implemented. Team, repo URL, recordings from the 30 Oct data acquisition: `[CONFIRM]`.

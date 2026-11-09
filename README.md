@@ -1,0 +1,43 @@
+# Luge Start
+
+Course project for **Device Development in Top-Class Sports** (MCI, WS2026). We synchronise a luge-start video (laptop camera, tracked marker) with IMU data (Xsens DOT) and show both in a Tkinter GUI. Assessed in a Factory Acceptance Test on **10 Dec 2026**.
+
+Context for humans and for Claude Code: start with [`CLAUDE.md`](CLAUDE.md).
+
+## Quick start
+Needs Python 3.10 or newer with Tkinter.
+
+```bash
+git clone <repo-url> luge-start && cd luge-start
+python3 -m venv .venv
+source .venv/bin/activate            # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python main.py
+```
+
+Tkinter check: `python -c "import tkinter"`. If it fails: macOS Homebrew `brew install python-tk`, Debian/Ubuntu `sudo apt install python3-tk`; the python.org installers for macOS and Windows include it.
+
+Recordings are not in git. Copy the team's video and IMU files from the shared Drive folder into `data/` (see `data/README.md`).
+
+Course starter notebooks: `jupyter lab` and open `notebooks/`.
+
+**One-time, first person only:** `mkdir -p .claude && mv claude-commands .claude/commands`, then commit. This activates the Claude Code slash commands `/explain`, `/quiz`, `/status`, `/fat-drill` for everyone (they were placed in `claude-commands/` because the tool that created this repo cannot write to `.claude/`).
+
+## Project structure
+```
+main.py            entry point
+lugestart/         tracking, IMU, events, sync, GUI (see docs/architecture.md)
+notebooks/         starter notebooks and experiments
+data/              local recordings (git-ignored)
+reference/         lecturers' sync demo and start photo
+docs/              requirements, architecture, decisions, FAT checklist, logs
+```
+
+## Status
+See [`docs/requirements-tracker.md`](docs/requirements-tracker.md) and [`docs/mvp-plan.md`](docs/mvp-plan.md).
+
+## Team
+`[CONFIRM]` names and who owns which module (also in `docs/requirements-tracker.md`).
+
+## Third-party code and sources
+See [`docs/references.md`](docs/references.md). Course starter: notebooks and sync demo from the lecturers' `mci-luge-start` repository.

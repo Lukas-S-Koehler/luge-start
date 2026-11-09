@@ -1,0 +1,598 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Luge Start Synchronization Demo</title>
+  <style>
+    :root {
+      --bg: #f3f6f8;
+      --panel: #ffffff;
+      --ink: #132531;
+      --muted: #597180;
+      --line: #d5e0e8;
+      --accent: #006d77;
+      --accent-2: #ee9b00;
+      --danger: #bb3e03;
+      --ok: #2a9d8f;
+      --shadow: 0 10px 30px rgba(19, 37, 49, 0.08);
+      --radius: 16px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: "Segoe UI", "Avenir Next", "Helvetica Neue", sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 15% -10%, #d9eef2 0%, transparent 35%),
+        radial-gradient(circle at 95% 0%, #ffe9cc 0%, transparent 32%),
+        var(--bg);
+      min-height: 100vh;
+    }
+
+    .wrap {
+      max-width: 1080px;
+      margin: 32px auto;
+      padding: 0 16px 32px;
+    }
+
+    .hero {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: clamp(1.4rem, 2.6vw, 2rem);
+      letter-spacing: 0.01em;
+    }
+
+    .subtitle {
+      margin: 0;
+      color: var(--muted);
+      line-height: 1.4;
+      max-width: 78ch;
+    }
+
+    .controls {
+      margin-top: 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+    }
+
+    button {
+      border: 1px solid #0f4f57;
+      background: var(--accent);
+      color: #fff;
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 120ms ease, filter 120ms ease;
+    }
+
+    button:hover {
+      filter: brightness(1.05);
+      transform: translateY(-1px);
+    }
+
+    button:active {
+      transform: translateY(0);
+    }
+
+    .status {
+      margin-left: auto;
+      color: var(--muted);
+      font-size: 0.95rem;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+
+    .panel h2 {
+      margin: 0 0 10px;
+      font-size: 1.08rem;
+    }
+
+    canvas {
+      width: 100%;
+      display: block;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: linear-gradient(180deg, #fdfefe, #f7fbfc);
+    }
+
+    .legend {
+      margin-top: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    .swatch {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .dot {
+      width: 11px;
+      height: 11px;
+      border-radius: 999px;
+      display: inline-block;
+    }
+
+    .foot {
+      margin-top: 4px;
+      color: var(--muted);
+      font-size: 0.9rem;
+      line-height: 1.35;
+    }
+
+    @media (max-width: 760px) {
+      .status {
+        width: 100%;
+        margin-left: 0;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <section class="hero">
+      <h1>Luge Start Synchronization Demo</h1>
+      <p class="subtitle">
+        Concept-only visualization: top panel simulates the luge position in a side view (x-direction),
+        bottom panels show synthetic x-position and velocity signals. The sync event is the latest local
+        minimum in x before the final push.
+      </p>
+      <div class="controls">
+        <button id="playPauseBtn" type="button">Play</button>
+        <button id="resetBtn" type="button">Reset</button>
+        <div class="status" id="statusText">t = 0.00 s</div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Luge Start (synthetic side view)</h2>
+      <canvas id="sceneCanvas" height="240"></canvas>
+      <p class="foot">The vertical line indicates the current frame time. The red marker indicates the sync event in time.</p>
+    </section>
+
+    <section class="panel">
+      <h2>Signal 1: x-Position</h2>
+      <canvas id="xCanvas" height="220"></canvas>
+      <div class="legend">
+        <span class="swatch"><span class="dot" style="background:#006d77"></span>x-position</span>
+        <span class="swatch"><span class="dot" style="background:#bb3e03"></span>latest local minimum before push (sync event)</span>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Signal 2: Velocity (time-shift synchronized)</h2>
+      <canvas id="vCanvas" height="220"></canvas>
+      <div class="legend">
+        <span class="swatch"><span class="dot" style="background:#ee9b00"></span>velocity (shifted to align with sync event)</span>
+        <span class="swatch"><span class="dot" style="background:#2a9d8f"></span>v = 0 at turning point</span>
+      </div>
+      <p class="foot">
+        Synchronization uses pure time shift only. Shape is unchanged; only the timeline alignment changes.
+      </p>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      const DURATION = 8.0;
+      const FPS = 60;
+      const N = Math.round(DURATION * FPS);
+      const DT = DURATION / (N - 1);
+
+      const t = new Array(N);
+      const x = new Array(N);
+      const v = new Array(N);
+
+      // Piecewise keyframes for a clean conceptual motion pattern.
+      const keyframes = [
+        { t: 0.0, x: 0.18 },
+        { t: 1.0, x: 0.14 },
+        { t: 2.0, x: 0.20 },
+        { t: 3.0, x: 0.12 },
+        { t: 4.1, x: 0.24 },
+        { t: 4.9, x: 0.05 }, // latest local minimum before final push
+        { t: 6.2, x: 0.78 },
+        { t: 8.0, x: 0.96 }
+      ];
+
+      function smoothStep(a, b, u) {
+        const s = u * u * (3 - 2 * u);
+        return a + (b - a) * s;
+      }
+
+      function xAt(timeSec) {
+        for (let i = 0; i < keyframes.length - 1; i += 1) {
+          const left = keyframes[i];
+          const right = keyframes[i + 1];
+          if (timeSec >= left.t && timeSec <= right.t) {
+            const u = (timeSec - left.t) / (right.t - left.t || 1);
+            return smoothStep(left.x, right.x, u);
+          }
+        }
+        return keyframes[keyframes.length - 1].x;
+      }
+
+      for (let i = 0; i < N; i += 1) {
+        t[i] = i * DT;
+        x[i] = xAt(t[i]);
+      }
+
+      for (let i = 1; i < N - 1; i += 1) {
+        v[i] = (x[i + 1] - x[i - 1]) / (2 * DT);
+      }
+      v[0] = (x[1] - x[0]) / DT;
+      v[N - 1] = (x[N - 1] - x[N - 2]) / DT;
+
+      // Detect latest local minimum in x before the final push phase.
+      const pushWindowStart = 5.6;
+      let latestMinIdx = 0;
+      for (let i = 1; i < N - 1; i += 1) {
+        if (t[i] >= pushWindowStart) {
+          break;
+        }
+        if (x[i] <= x[i - 1] && x[i] <= x[i + 1]) {
+          latestMinIdx = i;
+        }
+      }
+
+      // The turning point in velocity (v ~ 0 near the minimum x) is shifted to align with latestMinIdx.
+      const rawZeroIdx = Math.max(1, Math.min(N - 2, latestMinIdx - 12));
+      const shiftIdx = latestMinIdx - rawZeroIdx;
+      const vShifted = new Array(N).fill(0);
+      for (let i = 0; i < N; i += 1) {
+        const src = i - shiftIdx;
+        if (src >= 0 && src < N) {
+          vShifted[i] = v[src];
+        } else if (src < 0) {
+          vShifted[i] = v[0];
+        } else {
+          vShifted[i] = v[N - 1];
+        }
+      }
+
+      const sceneCanvas = document.getElementById("sceneCanvas");
+      const xCanvas = document.getElementById("xCanvas");
+      const vCanvas = document.getElementById("vCanvas");
+      const playPauseBtn = document.getElementById("playPauseBtn");
+      const resetBtn = document.getElementById("resetBtn");
+      const statusText = document.getElementById("statusText");
+
+      const sceneCtx = sceneCanvas.getContext("2d");
+      const xCtx = xCanvas.getContext("2d");
+      const vCtx = vCanvas.getContext("2d");
+
+      function fitCanvasForDpi(canvas, cssHeight) {
+        const dpr = window.devicePixelRatio || 1;
+        const width = Math.max(300, canvas.clientWidth);
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(cssHeight * dpr);
+        canvas.style.height = cssHeight + "px";
+        const ctx = canvas.getContext("2d");
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function resizeAll() {
+        fitCanvasForDpi(sceneCanvas, 240);
+        fitCanvasForDpi(xCanvas, 220);
+        fitCanvasForDpi(vCanvas, 220);
+        render();
+      }
+
+      window.addEventListener("resize", resizeAll);
+
+      let playing = false;
+      let playhead = 0;
+      let rafId = null;
+      let lastTs = 0;
+
+      function clamp01(val) {
+        return Math.max(0, Math.min(1, val));
+      }
+
+      function mapToPlot(i, yArr, yMin, yMax, box) {
+        const xPx = box.x + (i / (N - 1)) * box.w;
+        const yNorm = (yArr[i] - yMin) / ((yMax - yMin) || 1);
+        const yPx = box.y + (1 - yNorm) * box.h;
+        return { x: xPx, y: yPx };
+      }
+
+      function drawGrid(ctx, box, yTicks) {
+        ctx.save();
+        ctx.strokeStyle = "#e2ebf0";
+        ctx.lineWidth = 1;
+
+        for (let i = 0; i <= 8; i += 1) {
+          const xPx = box.x + (i / 8) * box.w;
+          ctx.beginPath();
+          ctx.moveTo(xPx, box.y);
+          ctx.lineTo(xPx, box.y + box.h);
+          ctx.stroke();
+        }
+
+        for (let i = 0; i <= yTicks; i += 1) {
+          const yPx = box.y + (i / yTicks) * box.h;
+          ctx.beginPath();
+          ctx.moveTo(box.x, yPx);
+          ctx.lineTo(box.x + box.w, yPx);
+          ctx.stroke();
+        }
+
+        ctx.restore();
+      }
+
+      function drawAxesLabels(ctx, box, yLabel) {
+        ctx.save();
+        ctx.fillStyle = "#597180";
+        ctx.font = "12px Segoe UI, sans-serif";
+        ctx.fillText("time (s)", box.x + box.w - 44, box.y + box.h + 18);
+        ctx.fillText(yLabel, box.x + 8, box.y + 16);
+        ctx.restore();
+      }
+
+      function drawCurve(ctx, box, yArr, color, yMin, yMax) {
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2.3;
+        ctx.beginPath();
+        for (let i = 0; i < N; i += 1) {
+          const p = mapToPlot(i, yArr, yMin, yMax, box);
+          if (i === 0) {
+            ctx.moveTo(p.x, p.y);
+          } else {
+            ctx.lineTo(p.x, p.y);
+          }
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawPlayheadLine(ctx, box, idx) {
+        const xPx = box.x + (idx / (N - 1)) * box.w;
+        ctx.save();
+        ctx.strokeStyle = "#264653";
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([6, 6]);
+        ctx.beginPath();
+        ctx.moveTo(xPx, box.y);
+        ctx.lineTo(xPx, box.y + box.h);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawEventMarker(ctx, box, idx, color) {
+        const xPx = box.x + (idx / (N - 1)) * box.w;
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(xPx, box.y);
+        ctx.lineTo(xPx, box.y + box.h);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawScene() {
+        const ctx = sceneCtx;
+        const w = sceneCanvas.clientWidth;
+        const h = 240;
+
+        ctx.clearRect(0, 0, w, h);
+
+        // Lane and perspective lines.
+        ctx.fillStyle = "#f9fcfd";
+        ctx.fillRect(0, 0, w, h);
+
+        const laneY = h * 0.58;
+        const laneH = 42;
+
+        ctx.fillStyle = "#e9f1f5";
+        ctx.fillRect(28, laneY, w - 56, laneH);
+
+        ctx.strokeStyle = "#c4d6e2";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(28, laneY);
+        ctx.lineTo(w - 28, laneY);
+        ctx.moveTo(28, laneY + laneH);
+        ctx.lineTo(w - 28, laneY + laneH);
+        ctx.stroke();
+
+        for (let i = 0; i < 7; i += 1) {
+          const xx = 28 + ((w - 56) / 6) * i;
+          ctx.strokeStyle = "#d7e4ec";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(xx, laneY);
+          ctx.lineTo(xx, laneY + laneH);
+          ctx.stroke();
+        }
+
+        // Event marker in scene timeline.
+        const eventX = 28 + (latestMinIdx / (N - 1)) * (w - 56);
+        ctx.strokeStyle = "#bb3e03";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(eventX, laneY - 20);
+        ctx.lineTo(eventX, laneY + laneH + 20);
+        ctx.stroke();
+
+        // Luge body.
+        const xNorm = clamp01(x[playhead]);
+        const lugeX = 28 + xNorm * (w - 56);
+        const lugeY = laneY + laneH / 2;
+
+        ctx.fillStyle = "#0f4f57";
+        roundRect(ctx, lugeX - 22, lugeY - 12, 44, 24, 8);
+        ctx.fill();
+
+        ctx.fillStyle = "#006d77";
+        ctx.fillRect(lugeX - 16, lugeY - 4, 32, 8);
+
+        ctx.fillStyle = "#132531";
+        ctx.beginPath();
+        ctx.arc(lugeX - 13, lugeY + 12, 4, 0, Math.PI * 2);
+        ctx.arc(lugeX + 13, lugeY + 12, 4, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Current frame marker.
+        const frameX = 28 + (playhead / (N - 1)) * (w - 56);
+        ctx.strokeStyle = "#264653";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.moveTo(frameX, laneY - 24);
+        ctx.lineTo(frameX, laneY + laneH + 24);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = "#597180";
+        ctx.font = "12px Segoe UI, sans-serif";
+        ctx.fillText("camera view: x-direction visible", 12, 18);
+        ctx.fillText("sync event", eventX + 6, laneY - 26);
+      }
+
+      function roundRect(ctx, x0, y0, width, height, radius) {
+        const r = Math.min(radius, width / 2, height / 2);
+        ctx.beginPath();
+        ctx.moveTo(x0 + r, y0);
+        ctx.arcTo(x0 + width, y0, x0 + width, y0 + height, r);
+        ctx.arcTo(x0 + width, y0 + height, x0, y0 + height, r);
+        ctx.arcTo(x0, y0 + height, x0, y0, r);
+        ctx.arcTo(x0, y0, x0 + width, y0, r);
+        ctx.closePath();
+      }
+
+      function drawXPlot() {
+        const ctx = xCtx;
+        const w = xCanvas.clientWidth;
+        const h = 220;
+        ctx.clearRect(0, 0, w, h);
+
+        const box = { x: 44, y: 16, w: w - 64, h: h - 42 };
+        drawGrid(ctx, box, 6);
+
+        const yMin = Math.min(...x) - 0.03;
+        const yMax = Math.max(...x) + 0.03;
+        drawCurve(ctx, box, x, "#006d77", yMin, yMax);
+        drawEventMarker(ctx, box, latestMinIdx, "#bb3e03");
+        drawPlayheadLine(ctx, box, playhead);
+        drawAxesLabels(ctx, box, "x-position");
+
+        const pEvt = mapToPlot(latestMinIdx, x, yMin, yMax, box);
+        ctx.fillStyle = "#bb3e03";
+        ctx.beginPath();
+        ctx.arc(pEvt.x, pEvt.y, 4.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      function drawVPlot() {
+        const ctx = vCtx;
+        const w = vCanvas.clientWidth;
+        const h = 220;
+        ctx.clearRect(0, 0, w, h);
+
+        const box = { x: 44, y: 16, w: w - 64, h: h - 42 };
+        drawGrid(ctx, box, 6);
+
+        const yMin = Math.min(...vShifted) - 0.04;
+        const yMax = Math.max(...vShifted) + 0.04;
+        drawCurve(ctx, box, vShifted, "#ee9b00", yMin, yMax);
+
+        drawEventMarker(ctx, box, latestMinIdx, "#2a9d8f");
+        drawPlayheadLine(ctx, box, playhead);
+        drawAxesLabels(ctx, box, "velocity");
+
+        const pEvt = mapToPlot(latestMinIdx, vShifted, yMin, yMax, box);
+        ctx.fillStyle = "#2a9d8f";
+        ctx.beginPath();
+        ctx.arc(pEvt.x, pEvt.y, 4.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      function render() {
+        drawScene();
+        drawXPlot();
+        drawVPlot();
+        statusText.textContent = "t = " + t[playhead].toFixed(2) + " s";
+      }
+
+      function step(ts) {
+        if (!lastTs) {
+          lastTs = ts;
+        }
+        const elapsed = (ts - lastTs) / 1000;
+        lastTs = ts;
+
+        const advance = Math.max(1, Math.floor(elapsed * FPS * 1.0));
+        playhead += advance;
+
+        if (playhead >= N - 1) {
+          playhead = N - 1;
+          playing = false;
+          playPauseBtn.textContent = "Play";
+          render();
+          cancelAnimationFrame(rafId);
+          rafId = null;
+          return;
+        }
+
+        render();
+        rafId = requestAnimationFrame(step);
+      }
+
+      playPauseBtn.addEventListener("click", function () {
+        playing = !playing;
+        playPauseBtn.textContent = playing ? "Pause" : "Play";
+        if (playing) {
+          lastTs = 0;
+          rafId = requestAnimationFrame(step);
+        } else if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+      });
+
+      resetBtn.addEventListener("click", function () {
+        playing = false;
+        playPauseBtn.textContent = "Play";
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+        playhead = 0;
+        render();
+      });
+
+      resizeAll();
+    })();
+  </script>
+</body>
+</html>

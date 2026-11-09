@@ -1,0 +1,16 @@
+# Core
+numpy
+scipy
+pandas
+matplotlib
+opencv-contrib-python>=4.8   # cv2.aruco.ArucoDetector needs 4.7+
+
+# Notebooks
+jupyterlab
+ipykernel
+
+# Tests
+pytest
+
+# Tkinter ships with Python, it is not a pip package (see README for OS notes).
+# Before the FAT: freeze the versions that work with `pip freeze > requirements-lock.txt`.
