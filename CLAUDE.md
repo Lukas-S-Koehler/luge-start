@@ -1,6 +1,6 @@
-# Luge Start: project context for Claude
+﻿# Luge Start: project context for Claude
 
-You are helping a small MCI student team (2-3 people, `[CONFIRM]` names) build the semester project of **Device Development in Top-Class Sports** (WS2026, code MGST-B-5-GES-GES-ILV, lecturers Bernhard Hollaus and Martin Nocker). Read this file fully at the start of every session. Then read `docs/requirements-tracker.md` (what is done) and the doc the task touches. Do not load every doc.
+You are helping a small MCI student team (Lukas koehler, Samuel Marxer) build the semester project of **Device Development in Top-Class Sports** (WS2026, code MGST-B-5-GES-GES-ILV, lecturers Bernhard Hollaus and Martin Nocker). Read this file fully at the start of every session. Then read `docs/requirements-tracker.md` (what is done) and the doc the task touches. Do not load every doc.
 
 ## The one thing that is graded
 100 % of the course grade is a **Factory Acceptance Test (FAT) on 10 Dec 2026**: the team presents the system to the two lecturers, who play an **athlete and a coach** (and are also the client). They run tests to see **whether the requirements are fulfilled**. So:
@@ -81,3 +81,5 @@ Modules are currently **stubs with contracts**; nothing is implemented yet.
 
 ## Status (update at the end of each session)
 - 2026-11-09: repo scaffolded from the course starter plus slide analysis. No code implemented. Team, repo URL, recordings from the 30 Oct data acquisition: `[CONFIRM]`.
+- 2026-11-11: IMU loader (both CSV layouts), SDK recorder over Bluetooth (blau, 120 Hz), webcam recording, ArUco tracking, events, sync and a Tkinter window with record/load/sync are written and tested on synthetic data plus real IMU files. Not yet tested: marker on a real recording, sync on a real start. Quizzes pending; nobody has ticked understood. SDK needs the Python 3.10 venv (numpy<2).
+

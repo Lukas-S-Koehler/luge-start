@@ -1,4 +1,4 @@
-# Decisions and open design questions
+﻿# Decisions and open design questions
 
 The lecturers' slides 21-25 (deck 03) list what the team must agree on ("let's find a common ground"). Below: each question, a **recommended default** (our proposal, not a lecturer statement) and what needs confirming. Replace `proposed` with `decided` plus date and reason when settled. Findings from real data go in the last section.
 
@@ -15,7 +15,14 @@ The lecturers' slides 21-25 (deck 03) list what the team must agree on ("let's f
 | D9 | Units | | Pixels for position (calibrating to metres needs a known length in the scene; do it only if time allows or if the lecturers ask). | proposed |
 
 ## Findings from real data (fill in, with the file and date)
-- Xsens DOT export: columns, time unit, sampling rate, units: `[to read from a real file]`
+- Xsens DOT export, file `blau_D422CD004542_20261111_133454.csv` (2026-11-11, test recording, firmware 3.0.0, app 2023.6.0): 6 header lines (`sep=,`, DeviceTag, FirmwareVersion, AppVersion, StartTime, copyright), blank line, then the column row `PacketCounter,SampleTimeFine,Euler_X,Euler_Y,Euler_Z,Acc_X,Acc_Y,Acc_Z,Gyr_X,Gyr_Y,Gyr_Z`; about 2350 samples. `SampleTimeFine` steps by 8333 per sample, which would be microseconds and 120 Hz `[CONFIRM]`. The file states no units; Acc about 9 on Z at rest looks like m/s^2 and Gyr is probably deg/s `[CONFIRM]` against the Xsens DOT manual. First sample is all zeros for Acc and Gyr (looks like a start-up artefact, drop it `[CONFIRM]`).
 - Video: real fps, resolution, codec, marker size in pixels at start and end: `[to measure]`
 - Which IMU channel shows the sync event most clearly, and why: `[to find]`
 - Detection failure cases seen (blur, glare, marker hidden by the athlete): `[to log]`
+- Xsens DOT manual (file in repo root, 34 pages, read 2026-11-11): SampleTimeFine is in microseconds (manual section 4); real-time streaming runs at max 60 Hz, 120 Hz is **recording mode only** (onboard recording, exported afterwards); Windows can connect up to 7 sensors but BLE performance is not guaranteed at the limit (reduce sensor count or payload on data loss); 'rate quantities' output is acceleration in m/s^2 (angular rate unit in the file still [CONFIRM], manual says deg/s in the app). Sensors can be time-synced to each other (section 3.3.5), only needed if we ever use more than one.
+- SDK over Bluetooth, no USB needed (2026-11-11, sensor blau, experiments/sdk_try/): timed onboard recording at 120 Hz (onboard_recording_120hz.py), then export over BLE with export_ble.py (about 10 s for a 10 s recording). Exported file has **no metadata header**, one header row: SampleTimeFine,Acc_X,Acc_Y,Acc_Z,Gyr_X,Gyr_Y,Gyr_Z,Euler_X,Euler_Y,Euler_Z,Status; so the phone-app export (6 header lines, PacketCounter, sep=,) and the SDK export differ, load_imu() must handle both. 1197 samples in 9.97 s, step 8333 us = 120 Hz (confirmed). Acc about -9.5 on Y at rest, Gyr up to about 160: consistent with m/s^2 and deg/s (rad/s would be impossible), still [CONFIRM] against the manual. First row is zeros again: drop it.
+
+
+- Webcam test (laptop camera, index 0, 2026-11-11): opens with DirectShow, 640x480, file says 30 fps, measured 30.2 fps, largest gap between frames 0.049 s, so per-frame times are written to a sidecar file (<video>.times.csv) and used instead of the fps. Logitech webcam later: change the camera index in the window, re-measure fps and the smallest detectable marker size.
+- Sync events (first version, synthetic data only, [CONFIRM] on a real start): video = latest local minimum of the smoothed marker x before the final push (rise of at least half of the range); IMU = last upward zero crossing of the velocity-like signal (integral of mean-free acceleration along one axis) before it peaks. Axis and sign are chosen in the window (axis, flip IMU sign, flip video x) because the IMU mounting (D2) and camera side are not fixed yet.
+- IMU sensor for measurements: blau, address D4:22:CD:00:45:42 (default in lugestart/imu_recorder.py). Record 120 Hz onboard, export over Bluetooth.

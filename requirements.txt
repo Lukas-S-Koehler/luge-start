@@ -1,4 +1,4 @@
-# Core
+﻿# Core
 numpy
 scipy
 pandas
@@ -14,3 +14,4 @@ pytest
 
 # Tkinter ships with Python, it is not a pip package (see README for OS notes).
 # Before the FAT: freeze the versions that work with `pip freeze > requirements-lock.txt`.
+

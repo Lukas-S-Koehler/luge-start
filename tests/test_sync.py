@@ -1,0 +1,82 @@
+"""Events and sync on synthetic data built like the lecturers' demo
+(reference/luge-start-sync-demo.html): x(t) falls to a minimum at 4.9 s, then
+the final push."""
+import numpy as np
+import pytest
+
+from lugestart.events import find_event_imu, find_event_video
+from lugestart.models import ImuRecording, MarkerTrack
+from lugestart.sync import estimate_offset, shift_imu
+
+KEY_T = [0.0, 1.0, 2.0, 3.0, 4.1, 4.9, 6.2, 8.0]
+KEY_X = [0.18, 0.14, 0.20, 0.12, 0.24, 0.05, 0.78, 0.96]
+EVENT_T_S = 4.9
+PX = 600.0
+
+
+def _x_px(t):
+    """Piecewise smoothstep through the keyframes, in pixels."""
+    t = np.asarray(t, dtype=float)
+    x = np.empty_like(t)
+    for k, tk in enumerate(t):
+        j = min(max(np.searchsorted(KEY_T, tk) - 1, 0), len(KEY_T) - 2)
+        u = np.clip((tk - KEY_T[j]) / (KEY_T[j + 1] - KEY_T[j]), 0, 1)
+        s = u * u * (3 - 2 * u)
+        x[k] = KEY_X[j] + (KEY_X[j + 1] - KEY_X[j]) * s
+    return x * PX
+
+
+def _video_track(nan_frames=(), noise_px=1.5, fps=30.0, seed=1):
+    rng = np.random.default_rng(seed)
+    t = np.arange(0, 8.0, 1 / fps)
+    x = _x_px(t) + rng.normal(0, noise_px, len(t))
+    x[list(nan_frames)] = np.nan
+    return MarkerTrack(t_s=t, x_px=x, y_px=np.full_like(x, 240.0), fps=fps, source="synthetic")
+
+
+def _imu(offset_true_s, rate_hz=120.0, noise=0.5, seed=2):
+    """IMU whose clock starts offset_true_s before the video clock (t_video = t_imu + offset)."""
+    rng = np.random.default_rng(seed)
+    t_imu = np.arange(0, 8.0, 1 / rate_hz)
+    t_video = t_imu + offset_true_s
+    h = 1e-3
+    acc_x = (_x_px(t_video + h) - 2 * _x_px(t_video) + _x_px(t_video - h)) / h**2   # x''
+    acc = np.zeros((len(t_imu), 3))
+    acc[:, 0] = acc_x + rng.normal(0, noise, len(t_imu))
+    acc[:, 2] = 9.81
+    return ImuRecording(t_s=t_imu, acc=acc, gyr=np.zeros_like(acc), acc_unit="px/s^2",
+                        gyr_unit="deg/s", source="synthetic")
+
+
+def test_video_event_is_latest_minimum_before_push():
+    ev = find_event_video(_video_track())
+    assert ev.t_s == pytest.approx(EVENT_T_S, abs=0.15)
+
+
+def test_video_event_survives_lost_frames():
+    ev = find_event_video(_video_track(nan_frames=range(20, 40)))
+    assert ev.t_s == pytest.approx(EVENT_T_S, abs=0.2)
+
+
+def test_video_event_raises_when_marker_mostly_lost():
+    track = _video_track(nan_frames=range(0, 200))
+    with pytest.raises(ValueError, match="marker found in only"):
+        find_event_video(track)
+
+
+def test_sync_recovers_the_known_offset():
+    offset_true = 1.7
+    video_ev = find_event_video(_video_track())
+    imu_ev = find_event_imu(_imu(offset_true))
+    sync = estimate_offset(video_ev, imu_ev)
+    assert sync.offset_s == pytest.approx(offset_true, abs=0.25)
+
+
+def test_shift_changes_only_the_time_axis():
+    imu = _imu(1.0)
+    video_ev = find_event_video(_video_track())
+    sync = estimate_offset(video_ev, find_event_imu(imu))
+    shifted = shift_imu(imu, sync)
+    assert np.array_equal(shifted.acc, imu.acc) and np.array_equal(shifted.gyr, imu.gyr)
+    assert np.allclose(shifted.t_s - imu.t_s, sync.offset_s)
+    assert shifted.acc is not imu.acc          # a copy, the original stays untouched

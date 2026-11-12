@@ -7,3 +7,4 @@ Until we know better, we log honestly every time AI wrote or changed project cod
 | Date | Person | Tool | What for | Files | Checked / understood by |
 |---|---|---|---|---|---|
 | 2026-11-09 | Lukas | Claude | Project scaffold: structure, docs, code stubs, slash commands | whole repo | (to review) |
+| 2026-11-11 | Lukas | Claude | IMU loader, SDK recorder (Bluetooth), webcam recording, ArUco tracking, event detection, sync, Tkinter window, tests | `lugestart/imu.py`, `imu_recorder.py`, `video_tracking.py`, `events.py`, `sync.py`, `gui.py`, `tests/`, `experiments/sdk_try/` | (to review: quiz pending, nobody has ticked understood yet) |

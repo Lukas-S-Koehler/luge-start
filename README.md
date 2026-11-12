@@ -1,11 +1,11 @@
-# Luge Start
+﻿# Luge Start
 
 Course project for **Device Development in Top-Class Sports** (MCI, WS2026). We synchronise a luge-start video (laptop camera, tracked marker) with IMU data (Xsens DOT) and show both in a Tkinter GUI. Assessed in a Factory Acceptance Test on **10 Dec 2026**.
 
 Context for humans and for Claude Code: start with [`CLAUDE.md`](CLAUDE.md).
 
 ## Quick start
-Needs Python 3.10 or newer with Tkinter.
+Needs **Python 3.10** (not newer: the Movella DOT SDK wheel only exists for 3.7-3.10) with Tkinter. After creating the venv, install the SDK wheel from the DOT PC SDK folder, e.g. `pip install "C:\Program Files\Movella\DOT PC SDK 2023.6\SDK Files\Python\x64\movelladot_pc_sdk-2023.6.0-cp310-none-win_amd64.whl"`, and use `numpy<2`.
 
 ```bash
 git clone <repo-url> luge-start && cd luge-start
@@ -26,7 +26,7 @@ python main.py
 ```
 
 - If `python`/`py` is not found, install Python 3.10+ from python.org, tick "Add python.exe to PATH", open a new terminal.
-- If `python` opens the Microsoft Store, switch off the "python.exe" and "python3.exe" entries in Settings → Apps → Advanced app settings → App execution aliases.
+- If `python` opens the Microsoft Store, switch off the "python.exe" and "python3.exe" entries in Settings â†’ Apps â†’ Advanced app settings â†’ App execution aliases.
 - If `activate` is blocked by the execution policy, run once: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
 Tkinter check: `python -c "import tkinter"`. If it fails: macOS Homebrew `brew install python-tk`, Debian/Ubuntu `sudo apt install python3-tk`; the python.org installers for macOS and Windows include it.
@@ -55,3 +55,4 @@ See [`docs/requirements-tracker.md`](docs/requirements-tracker.md) and [`docs/mv
 
 ## Third-party code and sources
 See [`docs/references.md`](docs/references.md). Course starter: notebooks and sync demo from the lecturers' `mci-luge-start` repository.
+
