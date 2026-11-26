@@ -344,6 +344,9 @@ class AnalysisTab:
         sync = self.app.sync
         if sync is None:
             self.badge.configure(text="Sync: not done (IMU shown on its own clock)", bg="#e0e0e0", fg="black")
+        elif sync.quality == "manual":
+            self.badge.configure(text=f"Sync MANUAL: offset {sync.offset_s:+.3f} s ({sync.note})",
+                                 bg="#1565c0", fg="white")
         elif sync.quality == "good":
             self.badge.configure(text=f"Sync GOOD: offset {sync.offset_s:+.3f} s ({sync.note})",
                                  bg="#2e7d32", fg="white")

@@ -36,7 +36,7 @@ from ..imu.processing import linear_acc_xz, pitch_deg
 from ..models import Annotation, ImuRecording, MarkerTrack, Recording, SyncResult
 from ..record.imu_recorder import DEFAULT_IMU_ADDRESS, RECORDING_RATE_HZ, ImuRecorder, ImuRecorderError
 from ..record.webcam import preview_camera, record_webcam
-from ..sync.estimate import check_sync, estimate_offset, shift_imu
+from ..sync.estimate import check_sync, estimate_offset, manual_sync, shift_imu
 from ..sync.events import (find_event_imu, find_event_video,
                            find_still_event_imu, find_still_event_video)
 from .analysis import AnalysisTab
@@ -113,6 +113,8 @@ class App:
         self.annotations: list[Annotation] = []
         self.meta: dict = {}               # notes kept with a bundle (marker size, operator ...)
         self.recording_name = ""
+        self._manual_video_t: float | None = None   # step 1 of a manual sync (click in the marker plot)
+        self._manual_on = False
         self._jobs: queue.Queue[Callable[[], None]] = queue.Queue()
         self._buttons: list[ttk.Button] = []
         self._latest_frame: np.ndarray | None = None   # written by the recording thread
@@ -148,6 +150,7 @@ class App:
         self._add_button(files, "Load IMU file", self.on_load_imu)
         self._add_button(files, "Load video", self.on_load_video)
         self._add_button(files, "Synchronise", self.on_sync)
+        self._add_button(files, "Manual sync", self.on_manual_sync)
         self._add_button(files, "Open bundle", self.on_open_bundle)
         self._add_button(files, "Save bundle", self.on_save_bundle)
 
@@ -217,6 +220,7 @@ class App:
         self.ax_omega = self.ax_alpha.twinx()
         self.canvas = FigureCanvasTkAgg(self.figure, master=self.measurement_tab)
         self.canvas.get_tk_widget().pack(fill="both", expand=True)
+        self.canvas.mpl_connect("button_press_event", self._on_plot_click)
 
     # ---- status and worker plumbing -------------------------------------
 
@@ -683,11 +687,55 @@ class App:
         )
         self.redraw()
 
+    # ---- manual sync ----------------------------------------------------
+
+    def on_manual_sync(self) -> None:
+        """Start (or cancel) picking the same landmark in the marker plot and an IMU plot."""
+        if self.imu is None or self.track is None:
+            self.set_status("Load an IMU file and a video first.", error=True)
+            return
+        self._manual_on = not self._manual_on
+        self._manual_video_t = None
+        if self._manual_on:
+            self.set_status("Manual sync, step 1: click the landmark (e.g. the turning point at "
+                            "maximum extension) in the bottom marker plot. Click the button again to cancel.")
+        else:
+            self.set_status("Manual sync cancelled.")
+
+    def _on_plot_click(self, event) -> None:
+        if not self._manual_on or event.inaxes is None or event.xdata is None:
+            return
+        if self._manual_video_t is None:
+            if event.inaxes is not self.ax_marker:
+                self.set_status("Step 1: click in the bottom marker plot (video clock).", error=True)
+                return
+            self._manual_video_t = float(event.xdata)
+            self.set_status(f"Step 2: video landmark at {self._manual_video_t:.2f} s. Now click the same "
+                            "moment in one of the IMU plots above.")
+            return
+        if event.inaxes is self.ax_omega:
+            pass                                    # twin axis shares the alpha plot's time axis
+        elif event.inaxes is self.ax_marker:
+            self.set_status("Step 2: click the same moment in an IMU plot (not the marker plot).", error=True)
+            return
+        # The IMU plots show the shifted clock once synchronised; the sync needs the raw IMU clock.
+        shown_offset = self.sync.offset_s if self.imu_shifted is not None and self.sync is not None else 0.0
+        imu_t = float(event.xdata) - shown_offset
+        self.sync = manual_sync(self._manual_video_t, imu_t, self.track, self.imu)
+        self.imu_shifted = shift_imu(self.imu, self.sync)
+        self._manual_on = False
+        self._manual_video_t = None
+        self.set_status(f"Manual sync: IMU shifted by {self.sync.offset_s:+.2f} s. {self._quality_text()}")
+        self.redraw()
+
     # ---- plotting -------------------------------------------------------
 
     def _update_badge(self) -> None:
         if self.sync is None:
             self.badge.configure(text="Sync: not done", bg="#e0e0e0", fg="black")
+        elif self.sync.quality == "manual":
+            self.badge.configure(text=f"Sync MANUAL: offset {self.sync.offset_s:+.3f} s ({self.sync.note})",
+                                 bg="#1565c0", fg="white")
         elif self.sync.quality == "good":
             self.badge.configure(text=f"Sync GOOD: offset {self.sync.offset_s:+.3f} s ({self.sync.note})",
                                  bg="#2e7d32", fg="white")

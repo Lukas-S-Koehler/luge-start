@@ -81,6 +81,23 @@ def check_sync(sync: SyncResult, track: MarkerTrack, imu: ImuRecording) -> SyncR
     )
 
 
+def manual_sync(video_t_s: float, imu_t_s: float, track: MarkerTrack, imu: ImuRecording) -> SyncResult:
+    """Sync from one landmark the user clicked in both signals (always-available fallback).
+
+    imu_t_s is on the IMU's own clock (not the shifted one). The correlation
+    cross-check is still run and reported in `note`, but the quality is
+    "manual": the human decision wins and the GUI shows it as such.
+    """
+    sync = estimate_offset(Event(video_t_s, "manual landmark (video)"),
+                           Event(imu_t_s, "manual landmark (IMU)"))
+    checked = check_sync(sync, track, imu)
+    if checked.check_offset_s is None:
+        detail = checked.note
+    else:
+        detail = f"correlation says {checked.check_offset_s:+.2f} s"
+    return dataclasses.replace(checked, quality="manual", note=f"set by hand; {detail}")
+
+
 def shift_imu(imu: ImuRecording, sync: SyncResult) -> ImuRecording:
     """Return a copy of the IMU data whose time axis is on the video timeline.
 

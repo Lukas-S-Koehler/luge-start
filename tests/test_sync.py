@@ -6,7 +6,7 @@ import pytest
 
 from lugestart.sync.events import find_event_imu, find_event_video
 from lugestart.models import ImuRecording, MarkerTrack
-from lugestart.sync.estimate import estimate_offset, shift_imu
+from lugestart.sync.estimate import estimate_offset, manual_sync, shift_imu
 
 KEY_T = [0.0, 1.0, 2.0, 3.0, 4.1, 4.9, 6.2, 8.0]
 KEY_X = [0.18, 0.14, 0.20, 0.12, 0.24, 0.05, 0.78, 0.96]
@@ -138,3 +138,11 @@ def test_check_sync_doubtful_when_imu_is_flat():
     flat = _imu(1.0); flat.gyr[:] = 0
     checked = check_sync(estimate_offset(Event(5.0, "v"), Event(4.0, "i")), track, flat)
     assert checked.quality == "doubtful"
+
+
+def test_manual_sync_uses_the_clicked_landmark_and_reports_manual():
+    track, imu = _video_track(), _imu_with_activity(0.7)
+    result = manual_sync(4.9, 4.9 - 0.7, track, imu)
+    assert result.offset_s == pytest.approx(0.7)
+    assert result.quality == "manual"
+    assert "set by hand" in result.note

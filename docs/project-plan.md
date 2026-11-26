@@ -2,7 +2,7 @@
 
 Status: proposal v1, 26 Nov 2026, written from the audit of the repo and the 9 recordings in `data/`, the course brief, and the lecturers' announcement of the video submission. Items marked `[CONFIRM]` need an answer from the lecturers or a measurement. Targets marked *(proposed)* are ours, not the lecturers'.
 
-**Implementation marks (checked against the code on 26 Nov 2026):** `[DONE]` implemented and covered by a test or used in the app; `[PARTIAL]` exists but does not yet meet the plan; `[TODO]` not started. The package restructure of section 4 is done for the existing code (no behaviour change); 31 tests pass.
+**Implementation marks (checked against the code on 26 Nov 2026):** `[DONE]` implemented and covered by a test or used in the app; `[PARTIAL]` exists but does not yet meet the plan; `[TODO]` not started. The package restructure of section 4 is done for the existing code (no behaviour change); 46 tests pass.
 
 ## 1. What we are building and for whom
 
@@ -113,7 +113,7 @@ Rules: only `gui/` imports Tkinter; only `record/` imports the Xsens SDK or touc
 3. **Cross-correlation of comparable signals as refinement and cross-check:** video marker speed vs IMU activity (angular-rate magnitude), resample to a common rate, find the lag within a plausible window around the landmark offset. If it agrees with the landmark offset within about 1 video frame the sync is *good*; if not, *doubtful*.
 4. **Quality and cross-checks.** The result carries a confidence: landmark agreement (max extension, onset, settle must give the same offset within about 1 video frame), correlation peak height and margin over the second-best lag. Disagreement marks the sync *doubtful* in the GUI. With two or more good landmarks the app can fit a clock-rate ratio and report drift; if negligible it stays a pure time shift.
 
-**Manual override (also gives us O3):** the user clicks the same landmark (for example the maximum extension) in the IMU plot and in the video/marker plot, and the offset is computed from the pair. Always-available fallback, part of the demo.
+**Manual override (also gives us O3)** `[DONE]` (26 Nov: "Manual sync" button, click the landmark in the marker plot, then in an IMU plot; `sync.estimate.manual_sync`, blue MANUAL badge, test + GUI smoke test): the user clicks the same landmark (for example the maximum extension) in the IMU plot and in the video/marker plot, and the offset is computed from the pair. Always-available fallback, part of the demo.
 
 **Accuracy target:** the landmark in video and IMU aligned within one video frame (about 33 ms at 30 fps, 17 ms at 60 fps) *(proposed)*. The honest accuracy limit is the video frame interval; say so in the video.
 
