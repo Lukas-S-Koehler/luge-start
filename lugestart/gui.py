@@ -14,27 +14,89 @@ a widget: it puts a function into a queue and the Tk thread runs it (poll).
 """
 from __future__ import annotations
 
+import json
 import os
 import queue
+import re
 import threading
 import time
 import tkinter as tk
 from typing import Callable
 from tkinter import filedialog, ttk
 
+import cv2
 import numpy as np
+from PIL import Image, ImageTk
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
 
-from .events import find_event_imu, find_event_video
+from .events import (find_event_imu, find_event_video,
+                     find_still_event_imu, find_still_event_video)
 from .imu import load_imu
-from .imu_recorder import DEFAULT_IMU_ADDRESS, ImuRecorder, ImuRecorderError
+from .imu_recorder import DEFAULT_IMU_ADDRESS, RECORDING_RATE_HZ, ImuRecorder, ImuRecorderError
 from .models import ImuRecording, MarkerTrack, SyncResult
 from .sync import estimate_offset, shift_imu
-from .video_tracking import preview_camera, record_webcam, track_marker
+from .video_tracking import (DEFAULT_MARKER_ID, find_marker_centre, make_detector,
+                             preview_camera, record_webcam, track_marker)
 
 DATA_DIR = "data"
+ADDRESS_FILE = os.path.join(DATA_DIR, "imu_addresses.json")   # per machine, not in git
+COUNTDOWN_S = 3
+HOLD_STILL_S = 2     # after REC starts: sled, marker and IMU stand completely still (sync event)
+GO_SHOWN_S = 1       # "GO" is shown this long after the still phase
 IMU_MARGIN_S = 2     # IMU records a bit longer than the video so both contain the event
+
+
+def load_imus(path: str = ADDRESS_FILE) -> list[tuple[str, str]]:
+    """Saved IMUs as (address, name), most recently used first. Never empty, never raises.
+    The file holds a list of {"address", "name"}; plain address strings (older
+    files) are read as unnamed."""
+    found: list[tuple[str, str]] = []
+    try:
+        with open(path, encoding="utf-8") as f:
+            for item in json.load(f):
+                if isinstance(item, str) and item:
+                    found.append((item, ""))
+                elif isinstance(item, dict) and isinstance(item.get("address"), str) and item["address"]:
+                    found.append((item["address"], str(item.get("name") or "")))
+    except (OSError, ValueError, TypeError):
+        found = []
+    return found or [(DEFAULT_IMU_ADDRESS, "")]
+
+
+def load_addresses(path: str = ADDRESS_FILE) -> list[str]:
+    return [a for a, _ in load_imus(path)]
+
+
+def remember_imu(address: str, name: str = "", path: str = ADDRESS_FILE) -> list[tuple[str, str]]:
+    """Put address first in the saved list (no duplicates) and attach name to it.
+    An empty name keeps the name saved earlier for that address."""
+    old = dict(load_imus(path))
+    imus = [(address, name.strip() or old.get(address, ""))]
+    imus += [(a, n) for a, n in load_imus(path) if a != address]
+    try:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump([{"address": a, "name": n} for a, n in imus], f, indent=1)
+    except OSError:
+        pass                       # remembering is a convenience, never an error
+    return imus
+
+
+def list_recordings(data_dir: str = DATA_DIR) -> list[tuple[str, str, str]]:
+    """Earlier recordings as (name, video_path, imu_path), newest first.
+    A recording is a folder data/<name>/ holding <name>.mp4 and <name>_imu.csv."""
+    found = []
+    try:
+        names = os.listdir(data_dir)
+    except OSError:
+        return []
+    for name in names:
+        folder = os.path.join(data_dir, name)
+        video, imu = os.path.join(folder, f"{name}.mp4"), os.path.join(folder, f"{name}_imu.csv")
+        if os.path.isfile(video) and os.path.isfile(imu):
+            found.append((os.path.getmtime(imu), name, video, imu))
+    return [(n, v, i) for _, n, v, i in sorted(found, reverse=True)]
 
 
 class App:
@@ -46,6 +108,9 @@ class App:
         self.imu_shifted: ImuRecording | None = None
         self._jobs: queue.Queue[Callable[[], None]] = queue.Queue()
         self._buttons: list[ttk.Button] = []
+        self._latest_frame: np.ndarray | None = None   # written by the recording thread
+        self._live_on = False
+        self._live_photo = None                         # keeps the Tk image alive
 
         window.title("Luge Start")
         window.geometry("1100x800")
@@ -72,6 +137,7 @@ class App:
     def _build_measurement_tab(self) -> None:
         files = ttk.Frame(self.measurement_tab)
         files.pack(fill="x", pady=(0, 4))
+        self._add_button(files, "Open previous recording", self.on_open_recording)
         self._add_button(files, "Load IMU file", self.on_load_imu)
         self._add_button(files, "Load video", self.on_load_video)
         self._add_button(files, "Synchronise", self.on_sync)
@@ -82,12 +148,36 @@ class App:
         self._add_button(record, "Record IMU + webcam", self.on_record)
         self.duration_var = tk.StringVar(value="15")
         self.camera_var = tk.StringVar(value="0")
-        self.address_var = tk.StringVar(value=DEFAULT_IMU_ADDRESS)
+        self.imus = load_imus()
+        self.addresses = [a for a, _ in self.imus]
+        self.address_var = tk.StringVar(value=self.imus[0][0])
+        self.imu_name_var = tk.StringVar(value=self.imus[0][1])
         for label, var, width in (("seconds", self.duration_var, 4),
-                                  ("camera index", self.camera_var, 3),
-                                  ("IMU address", self.address_var, 18)):
+                                  ("camera index", self.camera_var, 3)):
             ttk.Label(record, text=label).pack(side="left", padx=(10, 2))
             ttk.Entry(record, textvariable=var, width=width).pack(side="left")
+        ttk.Label(record, text="IMU address").pack(side="left", padx=(10, 2))
+        # Editable dropdown: pick an earlier sensor or type a new address.
+        self.address_box = ttk.Combobox(record, textvariable=self.address_var,
+                                        values=self._imu_labels(), width=32)
+        self.address_box.pack(side="left")
+        self.address_box.bind("<<ComboboxSelected>>", self._on_imu_picked)
+        self.address_var.trace_add("write", lambda *_: self._fill_imu_name())
+        ttk.Label(record, text="name").pack(side="left", padx=(10, 2))
+        ttk.Entry(record, textvariable=self.imu_name_var, width=10).pack(side="left")
+
+        naming = ttk.Frame(self.measurement_tab)
+        naming.pack(fill="x", pady=(0, 4))
+        ttk.Label(naming, text="Recording name").pack(side="left", padx=(4, 2))
+        self.name_var = tk.StringVar(value="")
+        ttk.Entry(naming, textvariable=self.name_var, width=24).pack(side="left")
+        ttk.Label(naming, text="(saved to data/<name>/ with video + IMU csv)").pack(side="left", padx=6)
+        self.fast_shutter_var = tk.BooleanVar(value=False)   # off: auto exposure is brighter
+        ttk.Checkbutton(naming, text="short exposure (less blur)",
+                        variable=self.fast_shutter_var).pack(side="left", padx=10)
+        ttk.Label(naming, text="exposure").pack(side="left", padx=(4, 2))
+        self.exposure_var = tk.StringVar(value="-5")
+        ttk.Entry(naming, textvariable=self.exposure_var, width=4).pack(side="left")
 
         options = ttk.Frame(self.measurement_tab)
         options.pack(fill="x", pady=(0, 4))
@@ -104,6 +194,7 @@ class App:
         self.status_label = ttk.Label(self.measurement_tab, textvariable=self.status_var, wraplength=1000)
         self.status_label.pack(fill="x", pady=(0, 6))
 
+        self.live_label = ttk.Label(self.measurement_tab, anchor="center")   # shown while recording
         self.figure = Figure(figsize=(10, 6.5), tight_layout=True)
         self.ax_acc = self.figure.add_subplot(3, 1, 1)
         self.ax_gyr = self.figure.add_subplot(3, 1, 2, sharex=self.ax_acc)
@@ -153,6 +244,51 @@ class App:
         return filedialog.askopenfilename(
             title=title, initialdir=DATA_DIR if os.path.isdir(DATA_DIR) else ".", filetypes=filetypes)
 
+    def on_open_recording(self) -> None:
+        """Pick an earlier recording from data/ and load its IMU + video, then synchronise."""
+        recordings = list_recordings()
+        if not recordings:
+            self.set_status(f"No recordings found in {DATA_DIR}/ (expected <name>/<name>.mp4 + <name>_imu.csv).",
+                            error=True)
+            return
+        dialog = tk.Toplevel(self.window)
+        dialog.title("Open previous recording")
+        dialog.transient(self.window)
+        dialog.geometry("360x320")
+        listbox = tk.Listbox(dialog, exportselection=False)
+        listbox.pack(fill="both", expand=True, padx=8, pady=8)
+        for name, _, _ in recordings:
+            listbox.insert("end", name)
+        listbox.selection_set(0)
+
+        def choose(_event=None) -> None:
+            selection = listbox.curselection()
+            if not selection:
+                return
+            _, video, imu = recordings[selection[0]]
+            dialog.destroy()
+            self._open_recording(video, imu)
+
+        listbox.bind("<Double-Button-1>", choose)
+        ttk.Button(dialog, text="Open", command=choose).pack(pady=(0, 8))
+        dialog.grab_set()
+
+    def _open_recording(self, video_path: str, imu_path: str) -> None:
+        if not self.load_imu_path(imu_path):
+            return
+
+        def work() -> None:
+            def progress(done: int, total: int) -> None:
+                self._post_status(f"Tracking marker: frame {done} of {total} ...")
+            try:
+                track = track_marker(video_path, on_progress=progress)
+            except ValueError as err:
+                self._post_status(f"Video not loaded: {err}", error=True)
+                return
+            self._post(lambda: (self._set_track(track), self.on_sync()))
+
+        self._run_in_thread(work)
+
     def on_load_imu(self) -> None:
         path = self._ask_file("Open IMU CSV", [("CSV files", "*.csv"), ("All files", "*.*")])
         if path:
@@ -200,17 +336,46 @@ class App:
 
     # ---- recording ------------------------------------------------------
 
+    def _imu_labels(self) -> list[str]:
+        """Dropdown entries: 'Name  (ADDRESS)' for named IMUs, the bare address otherwise."""
+        return [f"{n}  ({a})" if n else a for a, n in self.imus]
+
+    def _on_imu_picked(self, _event=None) -> None:
+        """A dropdown entry was chosen: put the plain address in the field (name follows)."""
+        index = self.address_box.current()
+        if 0 <= index < len(self.imus):
+            self.address_var.set(self.imus[index][0])
+
+    def _fill_imu_name(self) -> None:
+        """Show the saved name when a known address is picked or typed."""
+        known = dict(self.imus)
+        address = self.address_var.get().strip().upper()
+        if address in known:
+            self.imu_name_var.set(known[address])
+
+    def _remember_address(self, address: str, name: str) -> None:
+        """Move a successfully connected IMU to the top of the saved list, with its name."""
+        self.imus = remember_imu(address, name)
+        self.addresses = [a for a, _ in self.imus]
+        self.address_box.configure(values=self._imu_labels())
+        self.imu_name_var.set(self.imus[0][1])
+
+    def _exposure(self) -> float:
+        return float(self.exposure_var.get().replace(",", "."))
+
     def on_preview(self) -> None:
         try:
             camera_index = int(self.camera_var.get())
+            exposure = self._exposure()
         except ValueError:
-            self.set_status("Camera index must be a whole number.", error=True)
+            self.set_status("Camera index must be a whole number, exposure a number (e.g. -6).", error=True)
             return
+        short = self.fast_shutter_var.get()
         self.set_status("Camera preview open: close it with q or Esc.")
 
         def work() -> None:
             try:
-                preview_camera(camera_index)
+                preview_camera(camera_index, short_exposure=short, exposure=exposure)
                 self._post_status("Camera preview closed.")
             except ValueError as err:
                 self._post_status(f"Camera preview failed: {err}", error=True)
@@ -221,46 +386,155 @@ class App:
         try:
             duration_s = int(self.duration_var.get())
             camera_index = int(self.camera_var.get())
+            exposure = self._exposure()
             if duration_s < 3:
                 raise ValueError
         except ValueError:
-            self.set_status("Seconds must be a whole number of at least 3, camera index a whole number.", error=True)
+            self.set_status("Seconds must be a whole number of at least 3, camera index a whole number, "
+                            "exposure a number.", error=True)
             return
         address = self.address_var.get().strip().upper()
-        self._run_in_thread(lambda: self._record(duration_s, camera_index, address))
+        imu_name = self.imu_name_var.get().strip()
+        short = self.fast_shutter_var.get()
+        folder, name = self._recording_folder(self.name_var.get())
+        self._show_live(True)
+        self._run_in_thread(lambda: self._record(duration_s, camera_index, address, imu_name, folder, name,
+                                                 short, exposure))
 
-    def _record(self, duration_s: int, camera_index: int, address: str) -> None:
-        """Worker thread: IMU and webcam record together, then export, track, load."""
-        os.makedirs(DATA_DIR, exist_ok=True)
-        stamp = time.strftime("%Y%m%d_%H%M%S")
-        video_path = os.path.join(DATA_DIR, f"luge_{stamp}.mp4")
-        imu_path = os.path.join(DATA_DIR, f"luge_{stamp}_imu.csv")
+    @staticmethod
+    def _recording_folder(raw_name: str) -> tuple[str, str]:
+        """data/<name>/ (name made safe for file names; _2, _3 ... if it already exists)."""
+        name = re.sub(r"[^\w\-]+", "_", raw_name.strip()).strip("_") or "luge_" + time.strftime("%Y%m%d_%H%M%S")
+        folder, n = os.path.join(DATA_DIR, name), 2
+        while os.path.exists(folder):
+            folder, n = os.path.join(DATA_DIR, f"{name}_{n}"), n + 1
+        return folder, os.path.basename(folder)
+
+    # ---- live view ------------------------------------------------------
+
+    def _show_live(self, show: bool) -> None:
+        self._latest_frame = None
+        self._live_on = show
+        if show:
+            self.live_label.pack(before=self.canvas.get_tk_widget(), pady=(0, 4))
+            self._update_live()
+        else:
+            self.live_label.pack_forget()
+
+    def _update_live(self) -> None:
+        """Tk thread: show the newest frame from the recording thread (~30 per second)."""
+        if not self._live_on:
+            return
+        frame = self._latest_frame
+        if frame is not None:
+            height, width = frame.shape[:2]
+            scale = 480 / height
+            small = cv2.resize(frame, (int(width * scale), 480))
+            self._live_photo = ImageTk.PhotoImage(Image.fromarray(cv2.cvtColor(small, cv2.COLOR_BGR2RGB)))
+            self.live_label.configure(image=self._live_photo)
+        self.window.after(33, self._update_live)
+
+    def _make_live_overlay(self, duration_s: int):
+        """Returns the on_frame callback: draws status / countdown / REC onto a copy of the frame."""
+        detector = make_detector()
+        font = cv2.FONT_HERSHEY_SIMPLEX
+
+        def on_frame(frame: np.ndarray, phase: str, value: float) -> None:
+            shown = frame.copy()
+            height, width = shown.shape[:2]
+            if phase == "rec":
+                cv2.circle(shown, (30, 30), 12, (0, 0, 255), -1)
+                cv2.putText(shown, f"REC {value:4.1f} / {duration_s} s", (52, 42), font, 1.0, (0, 0, 255), 3)
+                if value < HOLD_STILL_S:
+                    cv2.rectangle(shown, (0, height - 90), (width, height), (0, 0, 0), -1)
+                    cv2.putText(shown, f"HOLD STILL  {HOLD_STILL_S - value:.1f}", (20, height - 30), font, 1.5,
+                                (0, 215, 255), 4)
+                elif value < HOLD_STILL_S + GO_SHOWN_S:
+                    cv2.rectangle(shown, (0, height - 90), (width, height), (0, 0, 0), -1)
+                    cv2.putText(shown, "GO!", (20, height - 30), font, 1.8, (0, 220, 0), 5)
+            else:
+                centre = find_marker_centre(detector, frame, DEFAULT_MARKER_ID, thorough=False)
+                if centre:
+                    cv2.circle(shown, (int(centre[0]), int(centre[1])), 14, (0, 255, 0), 3)
+                    text, colour = "marker OK", (0, 220, 0)
+                else:
+                    text, colour = "marker NOT found", (0, 0, 255)
+                cv2.putText(shown, text, (20, 42), font, 1.0, colour, 3)
+                if float(shown.mean()) < 50:
+                    cv2.putText(shown, "image too dark: more light or untick short exposure", (20, 82),
+                                font, 0.9, (0, 0, 255), 2)
+                if phase == "wait":
+                    cv2.putText(shown, "Connecting to IMU ... get in position", (20, height - 25), font, 1.0,
+                                (0, 215, 255), 3)
+                else:
+                    cv2.putText(shown, "Marker in view, then hold completely still after 0",
+                                (20, height - 25), font, 0.9, (0, 215, 255), 2)
+                    digit = str(int(np.ceil(value)))
+                    (tw, th), _ = cv2.getTextSize(digit, font, 10, 20)
+                    cv2.putText(shown, digit, ((width - tw) // 2, (height + th) // 2), font, 10,
+                                (0, 215, 255), 20)
+            self._latest_frame = shown
+
+        return on_frame
+
+    def _record(self, duration_s: int, camera_index: int, address: str, imu_name: str, folder: str, name: str,
+                short_exposure: bool, exposure: float) -> None:
+        """Worker thread: camera live view + IMU connect, 3-2-1, then IMU and webcam record
+        together, then export, track, load."""
+        os.makedirs(folder, exist_ok=True)
+        video_path = os.path.join(folder, f"{name}.mp4")
+        imu_path = os.path.join(folder, f"{name}_imu.csv")
         recorder = None
+        ready, abort = threading.Event(), threading.Event()
+        connect_error: list[Exception] = []
+
+        def connect() -> None:
+            try:
+                recorder.connect()
+                self._post(lambda: self._remember_address(address, imu_name))   # only addresses that worked
+            except Exception as err:          # shown in the status line, see below
+                connect_error.append(err)
+                abort.set()
+            finally:
+                ready.set()
+
         try:
             recorder = ImuRecorder(address, log=self._post_status)
-            recorder.connect()
-            self._post_status(f"Recording {duration_s} s: go! (IMU and camera)")
+            self._post_status("Camera live. Connecting to the IMU ...")
+            threading.Thread(target=connect, daemon=True).start()
             # The IMU starts when the first video frame has arrived. Sync does not
             # depend on this (it uses the event), it only makes both contain it.
-            record_webcam(video_path, duration_s, camera_index,
-                          on_started=lambda: recorder.start(duration_s + IMU_MARGIN_S))
+            try:
+                record_webcam(video_path, duration_s, camera_index,
+                              on_started=lambda: recorder.start(duration_s + IMU_MARGIN_S),
+                              on_frame=self._make_live_overlay(duration_s),
+                              short_exposure=short_exposure, exposure=exposure,
+                              ready=ready, abort=abort, countdown_s=COUNTDOWN_S)
+            except ValueError:
+                if connect_error:
+                    raise connect_error[0]
+                raise
+            self._post(lambda: self._show_live(False))
             self._post_status("Waiting for the IMU to finish ...")
             recorder.wait_until_stopped(duration_s + IMU_MARGIN_S)
-            recorder.export(imu_path)
+            recorder.export(imu_path, expected_samples=(duration_s + IMU_MARGIN_S) * RECORDING_RATE_HZ)
             self._post_status("Tracking marker in the new video ...")
             track = track_marker(video_path)
         except (ImuRecorderError, ValueError) as err:
+            self._post(lambda: self._show_live(False))
             self._post_status(f"Recording failed: {err}", error=True)
             return
         finally:
+            ready.set()
             if recorder is not None:
                 recorder.close()
-        self._post(lambda: self._after_record(imu_path, track))
+        self._post(lambda: self._after_record(imu_path, track, folder))
 
-    def _after_record(self, imu_path: str, track: MarkerTrack) -> None:
+    def _after_record(self, imu_path: str, track: MarkerTrack, folder: str) -> None:
         if self.load_imu_path(imu_path):
             self._set_track(track)
             self.on_sync()
+            self.status_var.set(f"{self.status_var.get()}  Saved in {folder}")
 
     # ---- synchronisation ------------------------------------------------
 
@@ -268,24 +542,65 @@ class App:
         self.sync = None
         self.imu_shifted = None
 
+    @staticmethod
+    def _try_both(find, mirror: bool):
+        """find(mirror) with the user's choice, then with the opposite. Returns (event, flipped)."""
+        try:
+            return find(mirror), False
+        except ValueError as first:
+            try:
+                return find(not mirror), True
+            except ValueError:
+                raise first
+
+    def _still_events(self):
+        """Movement start (else stop) seen in both signals, or None. Needs no full start."""
+        for edge in ("onset", "settle"):
+            try:
+                return (find_still_event_video(self.track, edge),
+                        find_still_event_imu(self.imu, edge))
+            except ValueError:
+                continue
+        return None
+
     def on_sync(self) -> None:
         if self.imu is None or self.track is None:
             self.set_status("Load an IMU file and a video first.", error=True)
             return
+        notes = []
         try:
-            video_event = find_event_video(self.track, mirror_x=self.mirror_video_var.get())
-            imu_event = find_event_imu(self.imu, axis=self.axis_var.get(),
-                                       mirror=self.mirror_imu_var.get())
+            video_event, flipped_video = self._try_both(
+                lambda m: find_event_video(self.track, mirror_x=m), self.mirror_video_var.get())
+            imu_event, flipped_imu = self._try_both(
+                lambda m: find_event_imu(self.imu, axis=self.axis_var.get(), mirror=m),
+                self.mirror_imu_var.get())
         except ValueError as err:
+            still = self._still_events()      # fallback: movement start / stop
+            if still is not None:
+                video_event, imu_event = still
+                self.sync = estimate_offset(video_event, imu_event)
+                self.imu_shifted = shift_imu(self.imu, self.sync)
+                self.set_status(
+                    f"Fallback sync on '{video_event.label}' (no max-extension event: {err}). "
+                    f"IMU shifted by {self.sync.offset_s:+.2f} s.")
+                self.redraw()
+                return
             self._reset_sync()
-            self.set_status(f"No sync event found: {err}", error=True)
+            self.set_status(f"No sync event found (tried both directions): {err}. "
+                            "Was the whole start in view and is the marker tracked? "
+                            "Check the marker plot.", error=True)
             self.redraw()
             return
+        if flipped_video:
+            notes.append("video x direction flipped automatically")
+        if flipped_imu:
+            notes.append("IMU sign flipped automatically")
         self.sync = estimate_offset(video_event, imu_event)
         self.imu_shifted = shift_imu(self.imu, self.sync)
         self.set_status(
             f"Synchronised: event at {video_event.t_s:.2f} s in the video, "
             f"{imu_event.t_s:.2f} s in the IMU, IMU shifted by {self.sync.offset_s:+.2f} s."
+            + (f" ({'; '.join(notes)})" if notes else "")
         )
         self.redraw()
 

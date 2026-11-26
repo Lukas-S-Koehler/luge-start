@@ -1,6 +1,6 @@
 # Understanding log
 
-Why this exists: AI may be used in this course, but each team member has to understand what each part does (course brief) and will be asked at the FAT. This log is the proof for ourselves.
+Why this exists: AI may be used in this course, but each team member has to understand what each part does (course brief). This log is the proof for ourselves.
 
 ## How it works
 1. When a module or a non-trivial function is written (by you or by Claude), run `/explain <file or function>`. Claude explains it and asks three oral-style questions.

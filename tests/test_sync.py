@@ -80,3 +80,17 @@ def test_shift_changes_only_the_time_axis():
     assert np.array_equal(shifted.acc, imu.acc) and np.array_equal(shifted.gyr, imu.gyr)
     assert np.allclose(shifted.t_s - imu.t_s, sync.offset_s)
     assert shifted.acc is not imu.acc          # a copy, the original stays untouched
+
+
+def test_still_event_onset_in_video_and_imu():
+    from lugestart.events import find_still_event_imu, find_still_event_video
+    fps, rate = 30.0, 120.0
+    t = np.arange(0, 6.0, 1 / fps)
+    x = np.where(t < 2.0, 300.0, 300.0 + 200.0 * (t - 2.0))        # still 2 s, then moves
+    track = MarkerTrack(t_s=t, x_px=x, y_px=np.full_like(x, 240.0), fps=fps, source="synthetic")
+    ti = np.arange(0, 6.0, 1 / rate)
+    gyr = np.zeros((len(ti), 3)); gyr[:, 0] = np.where(ti < 3.0, 0.0, 80.0)   # IMU clock +1 s
+    imu = ImuRecording(t_s=ti, acc=np.zeros((len(ti), 3)), gyr=gyr,
+                       acc_unit="m/s^2", gyr_unit="deg/s", source="synthetic")
+    sync = estimate_offset(find_still_event_video(track), find_still_event_imu(imu))
+    assert sync.offset_s == pytest.approx(-1.0, abs=0.1)

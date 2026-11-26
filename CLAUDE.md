@@ -3,10 +3,16 @@
 You are helping a small MCI student team (Lukas koehler, Samuel Marxer) build the semester project of **Device Development in Top-Class Sports** (WS2026, code MGST-B-5-GES-GES-ILV, lecturers Bernhard Hollaus and Martin Nocker). Read this file fully at the start of every session. Then read `docs/requirements-tracker.md` (what is done) and the doc the task touches. Do not load every doc.
 
 ## The one thing that is graded
-100 % of the course grade is a **Factory Acceptance Test (FAT) on 10 Dec 2026**: the team presents the system to the two lecturers, who play an **athlete and a coach** (and are also the client). They run tests to see **whether the requirements are fulfilled**. So:
-- **Functionality is what counts.** A plain system that works end to end on a fresh recording beats a clever, half-working one.
-- **Every team member must understand every part.** AI use is allowed, but each person must be able to say what each part does and why. Assume the lecturers ask "how does this work?" about any file.
-- Robustness matters: the FAT is run on conditions the team has not rehearsed (new recording, new lighting, marker partly hidden). See `docs/fat-rehearsal.md`.
+100 % of the course grade is the assessment of the requirements by the two lecturers (Bernhard Hollaus, Martin Nocker), who are also the client. **Format changed on 26 Nov 2026:** no live presentation (the class visits the Rodel Austria ramp on 10 Dec). Instead the team submits via Sakai (deadline `[CONFIRM]`):
+1. a **screen-recorded video** of the GUI showing what the app does, how the GUI works, and how video and IMU data are analysed (extra material welcome),
+2. the **complete source code** (Git repo link),
+3. a short **Quick Start** (install, configure, run), ideally with **example video and IMU data**.
+
+They will run our program from our instructions. See `docs/submission-checklist.md`. So:
+- **Functionality is what counts, and it must be visible in the video.** A feature the GUI does not show does not exist for the graders. A plain system that works end to end beats a clever, half-working one.
+- **The offline path must run on a stranger's machine**: open the bundled example recording, synchronise, analyse, with no Xsens sensor, no SDK, no Drive. Live recording (Windows, Python 3.10, Xsens SDK) is a bonus we show in the video.
+- **Every team member must understand every part** (team decision, kept). AI use is allowed, but each person must be able to say what each part does and why.
+- Reproducibility over live robustness: pinned versions, no machine-specific files, no placeholders in the README.
 
 ## What the system must do
 Synchronise two data streams of a luge start and show them together in a GUI.
@@ -66,16 +72,16 @@ lugestart/
 notebooks/              course starter notebooks and our experiments
 data/                   local recordings (git-ignored)
 reference/              lecturers' demo and photo
-docs/                   requirements, architecture, decisions, FAT, understanding log
-.claude/commands/       /explain /quiz /status /fat-drill
+docs/                   requirements, architecture, decisions, submission checklist, understanding log
+.claude/commands/       /explain /quiz /status /review-drill
 ```
-Modules are currently **stubs with contracts**; nothing is implemented yet.
+Also in the package: `imu_recorder.py` (Xsens DOT over Bluetooth, onboard 120 Hz recording and export). Planned: `storage.py` (O2-O4), `pose.py` (O6).
 
 ## Where things are
 - Requirements and evidence: `docs/requirements-tracker.md`
 - Architecture and data contracts: `docs/architecture.md`
 - Open design decisions with recommended defaults: `docs/decisions.md`
-- Plan to the FAT: `docs/mvp-plan.md`; rehearsal and checklist: `docs/fat-rehearsal.md`
+- Plan: `docs/project-plan.md`; submission checklist: `docs/submission-checklist.md`; recording-to-sync walkthrough: `docs/process.md`
 - Course info, lecture dates, slide extract: `docs/course-context/`
 - Second device and GitHub: `docs/second-device-setup.md`
 
@@ -83,3 +89,4 @@ Modules are currently **stubs with contracts**; nothing is implemented yet.
 - 2026-11-09: repo scaffolded from the course starter plus slide analysis. No code implemented. Team, repo URL, recordings from the 30 Oct data acquisition: `[CONFIRM]`.
 - 2026-11-11: IMU loader (both CSV layouts), SDK recorder over Bluetooth (blau, 120 Hz), webcam recording, ArUco tracking, events, sync and a Tkinter window with record/load/sync are written and tested on synthetic data plus real IMU files. Not yet tested: marker on a real recording, sync on a real start. Quizzes pending; nobody has ticked understood. SDK needs the Python 3.10 venv (numpy<2).
 
+- 2026-11-26: assessment changed to video + code + Quick Start (see above). Audit on 9 real recordings in `data/` (all self-made tests, no real luge data): marker found in 9-85 % of frames, max-extension sync found no event in any, still-phase sync gives inconsistent offsets (seconds apart between onset and settle), 4 of 9 find nothing, tracking is slow (about 1 min per 15 s video). Sync and tracking are therefore **not** submission-ready; M1-M4 are `wip`, not done. Not yet built: video player / embedded video (O1, O5), save (O2), markers (O3), analysis tab (O4), pose (O6), sample data, grader Quick Start. Team goal now: fully flesh out the system (analysis visuals and optionals, Quick Start with sample data, docs cleanup), keep the understanding routine.

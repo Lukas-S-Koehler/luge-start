@@ -35,7 +35,7 @@ Recordings are not in git. Copy the team's video and IMU files from the shared D
 
 Course starter notebooks: `jupyter lab` and open `notebooks/`.
 
-**One-time, first person only:** `mkdir -p .claude && mv claude-commands .claude/commands`, then commit. This activates the Claude Code slash commands `/explain`, `/quiz`, `/status`, `/fat-drill` for everyone (they were placed in `claude-commands/` because the tool that created this repo cannot write to `.claude/`).
+**One-time, first person only:** `mkdir -p .claude && mv claude-commands .claude/commands`, then commit. This activates the Claude Code slash commands `/explain`, `/quiz`, `/status`, `/review-drill` for everyone (they were placed in `claude-commands/` because the tool that created this repo cannot write to `.claude/`).
 
 ## Project structure
 ```
@@ -44,7 +44,7 @@ lugestart/         tracking, IMU, events, sync, GUI (see docs/architecture.md)
 notebooks/         starter notebooks and experiments
 data/              local recordings (git-ignored)
 reference/         lecturers' sync demo and start photo
-docs/              requirements, architecture, decisions, FAT checklist, logs
+docs/              requirements, architecture, decisions, submission checklist, logs
 ```
 
 ## Status

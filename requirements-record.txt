@@ -1,0 +1,4 @@
+# Optional, Windows only: recording with an Xsens DOT sensor. Not needed to analyse recordings.
+# The Movella DOT PC SDK wheel is not on PyPI. Install it from the SDK folder, e.g.:
+#   pip install "C:\Program Files\Movella\DOT PC SDK 2023.6\SDK Files\Python\x64\movelladot_pc_sdk-2023.6.0-cp310-none-win_amd64.whl"
+# It needs numpy<2, which requirements.txt already pins.

@@ -1,17 +1,9 @@
-﻿# Core
-numpy
-scipy
-pandas
-matplotlib
-opencv-contrib-python>=4.8   # cv2.aruco.ArucoDetector needs 4.7+
-
-# Notebooks
-jupyterlab
-ipykernel
-
-# Tests
-pytest
-
-# Tkinter ships with Python, it is not a pip package (see README for OS notes).
-# Before the FAT: freeze the versions that work with `pip freeze > requirements-lock.txt`.
-
+# Core: everything needed to open a recording, synchronise and analyse (no sensor needed).
+# Tested on Python 3.10 (Windows). Tkinter ships with Python, it is not a pip package.
+numpy==1.26.4
+scipy==1.15.3
+pandas==2.3.3
+matplotlib==3.10.9
+pillow==12.3.0
+opencv-contrib-python==4.11.0.86   # cv2.aruco.ArucoDetector needs 4.7+
+pytest==9.2.0

@@ -1,5 +1,5 @@
 ---
-description: Explain a file, function or concept so it can be defended at the FAT, then quiz the person
+description: Explain a file, function or concept so it can be defended, then quiz the person
 argument-hint: <file, function or concept>
 ---
 

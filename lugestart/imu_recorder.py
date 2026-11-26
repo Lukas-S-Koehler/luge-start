@@ -53,6 +53,8 @@ def _make_callback_class(sdk):
             self.recording_stopped = False
             self.export_done = False
             self.error_text = ""
+            self.samples = 0              # samples received during an export
+            self.last_sample_time = 0.0
 
         def onAdvertisementFound(self, port_info):
             known = [p.bluetoothAddress() for p in self.detected]
@@ -64,6 +66,10 @@ def _make_callback_class(sdk):
 
         def onRecordingStopped(self, device):
             self.recording_stopped = True
+
+        def onRecordedDataAvailable(self, device, packet):
+            self.samples += 1
+            self.last_sample_time = time.time()
 
         def onRecordedDataDone(self, device):
             self.export_done = True
@@ -125,8 +131,15 @@ class ImuRecorder:
         if not self._callback.recording_stopped:
             raise ImuRecorderError("The IMU did not report that the recording stopped.")
 
-    def export(self, csv_path: str) -> None:
-        """Copy the newest recording from the sensor to csv_path (Bluetooth)."""
+    def export(self, csv_path: str, expected_samples: int | None = None) -> None:
+        """Copy the newest recording from the sensor to csv_path (Bluetooth).
+
+        The csv file exists from the start and fills while the samples arrive, so
+        its presence says nothing about being finished. Progress is reported as
+        samples received. The SDK's "done" signal can come late: once at least
+        99 % of expected_samples have arrived and nothing new for 1.5 s, the
+        export counts as finished.
+        """
         sdk = self._sdk
         dev = self._device
         columns = sdk.XsIntArray()
@@ -144,12 +157,23 @@ class ImuRecorder:
         if not dev.startExportRecording(index):
             raise ImuRecorderError(f"Could not start export: {dev.lastResultText()}")
 
+        cb = self._callback
+        cb.samples, cb.last_sample_time = 0, 0.0
         self.log("Exporting IMU data over Bluetooth ...")
         t0 = time.time()
-        while not self._callback.export_done and time.time() - t0 < EXPORT_TIMEOUT_S:
+        last_logged = -1
+        while not cb.export_done and time.time() - t0 < EXPORT_TIMEOUT_S:
             time.sleep(0.1)
+            if cb.samples != last_logged and cb.samples % 50 == 0:
+                last_logged = cb.samples
+                total = f" of {expected_samples}" if expected_samples else ""
+                self.log(f"Exporting IMU data: {cb.samples}{total} samples ...")
+            if (expected_samples and cb.samples >= 0.99 * expected_samples
+                    and time.time() - cb.last_sample_time > 1.5):
+                cb.export_done = True      # all data is here, only the done signal is missing
+        self.log(f"IMU export: {cb.samples} samples in {time.time() - t0:.1f} s.")
         dev.disableLogging()
-        if not self._callback.export_done:
+        if not cb.export_done:
             dev.stopExportRecording()
             raise ImuRecorderError("IMU export timed out. Try again with the sensor closer to the laptop.")
         self.log(f"IMU data saved to {csv_path}")

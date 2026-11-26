@@ -1,0 +1,4 @@
+# Optional: notebooks from the course starter.
+-r requirements.txt
+jupyterlab
+ipykernel==7.4.0
