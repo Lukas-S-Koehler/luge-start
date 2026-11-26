@@ -1,0 +1,16 @@
+{
+  "offset_s": -0.40000000000000036,
+  "video_event": {
+    "t_s": 4.3,
+    "label": "max extension (video)"
+  },
+  "imu_event": {
+    "t_s": 4.7,
+    "label": "turning point (IMU, acc x)"
+  },
+  "quality": "good",
+  "check_offset_s": -0.4000000000000057,
+  "check_corr": 0.9996598711302651,
+  "check_margin": 0.3254081346950639,
+  "note": "events and correlation agree within 0 ms"
+}

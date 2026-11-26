@@ -155,16 +155,16 @@ Rules: raw files are never modified; everything derived can be regenerated; `sch
 Usability rules: every failure goes to the status line with the next action; nothing blocks the Tk thread; buttons that cannot work say why.
 
 ## 8. Quality, testing and packaging
-`[PARTIAL]` 15 synthetic unit tests pass (`tests/test_imu.py`, `test_sync.py`, `test_video_tracking.py`). Not started: regression sample, bundle round-trip, failure-case tests, CI, pinned and split requirements (`requirements.txt` is a single unpinned file incl. jupyterlab and pytest), `run.bat` / `run.sh`, `.gitattributes`, clean-machine test. `.gitignore` already keeps `data/*`, media, csv and `imu_addresses.json` out of git (no sample-data exception yet).
+`[PARTIAL]` 15 synthetic unit tests pass (`tests/test_imu.py`, `test_sync.py`, `test_video_tracking.py`). Regression sample (synthetic) and bundle round-trip tests `[DONE]`. Not started: failure-case tests, CI run, pinned and split requirements (`requirements.txt` is a single unpinned file incl. jupyterlab and pytest), `run.bat` / `run.sh`, `.gitattributes`, clean-machine test. `.gitignore` already keeps `data/*`, media, csv and `imu_addresses.json` out of git (no sample-data exception yet).
 
 - **Tests:** keep the synthetic unit tests; add (a) a committed *regression sample* (short real clip + IMU, see section 9) with expected sync offset and tracking rate, (b) bundle round-trip, (c) both CSV layouts, (d) failure cases (marker never seen, short file, wrong columns, no sync landmark). CI (GitHub Actions) runs the core tests on Windows and Linux headless.
 - **Dependencies:** pin versions for the supported Python. Split `requirements.txt` (core: numpy, scipy, pandas, matplotlib, pillow, opencv-contrib) from `requirements-record.txt` (Xsens SDK wheel instructions, Windows) and `requirements-pose.txt` (MediaPipe). Decide the single supported Python (3.10 because of the SDK; the core should also run on 3.11/3.12, verified in CI) and write it in the README.
-- **Launchers:** `run.bat` and `run.sh` that create the venv, install the core requirements and open the app on the sample bundle.
+- **Launchers:** `[DONE]` (26 Nov) `run.bat` and `run.sh` create the venv, install the core requirements and open the app on `samples/synthetic_start` (`python main.py <bundle>`). Not yet tried on a clean machine.
 - **Clean-machine test** on a second user account or machine before submitting, following only the README.
 - **Hygiene:** no machine files tracked (`imu_addresses.json` already ignored), `.gitattributes` for line endings (currently CRLF warnings), fix the mojibake in the README, remove the `<repo-url>` placeholder, check the repo for material we may not publish.
 
 ## 9. Data acquisition plan (we have only desk tests, so plan recordings properly)
-`[PARTIAL]` 9 self-made recordings were audited in `data/` (desk tests, old protocol, not S1 to S4). No take follows the new recording protocol yet; no repo sample; no synthetic bundle.
+`[PARTIAL]` 9 self-made recordings were audited in `data/` (desk tests, old protocol, not S1 to S4); `s2_1` follows the new protocol. **Synthetic sample bundle `[DONE]`** (`samples/synthetic_start`, built by `tools/make_sample.py`, 0.3 MB, known ground truth offset -0.40 s, `tests/test_sample.py`). **No real repo sample yet:** the real takes (e.g. `s2_1`) show identifiable people incl. a bystander, so they stay out of git unless faces are removed or everyone agrees.
 
 Record deliberately, with the new protocol, and name takes so the regression tests can find them. All with the fixed tripod camera, sensor on the sled/athlete, marker mounted rigidly next to it.
 

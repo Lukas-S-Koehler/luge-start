@@ -1,0 +1,17 @@
+[
+  {
+    "t_s": 1.5,
+    "label": "start of pull-back",
+    "source": "manual"
+  },
+  {
+    "t_s": 4.3,
+    "label": "max extension",
+    "source": "manual"
+  },
+  {
+    "t_s": 4.4,
+    "label": "1st push",
+    "source": "manual"
+  }
+]

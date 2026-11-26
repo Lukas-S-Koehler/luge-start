@@ -342,17 +342,20 @@ class App:
     def on_open_bundle(self) -> None:
         folder = filedialog.askdirectory(title="Open bundle folder",
                                          initialdir=DATA_DIR if os.path.isdir(DATA_DIR) else ".")
-        if not folder:
-            return
+        if folder:
+            self.open_bundle_path(folder)
+
+    def open_bundle_path(self, folder: str) -> bool:
+        """Load a bundle folder and redraw. Returns False and shows a message on failure."""
         if not is_bundle(folder):
             self.set_status(f"{folder} is not a bundle (no meta.json). "
                             "Use 'Open previous recording' for plain recordings.", error=True)
-            return
+            return False
         try:
             rec = load_bundle(folder)
         except (ValueError, OSError, KeyError) as err:
             self.set_status(f"Bundle not opened: {err}", error=True)
-            return
+            return False
         self.imu, self.imu_path, self.track = rec.imu, rec.imu_path, rec.track
         self.annotations, self.recording_name = rec.annotations, rec.name
         self.sync, self.meta = rec.sync, rec.meta
@@ -365,6 +368,7 @@ class App:
             text += ". No cached tracking in this bundle."
         self.set_status(text)
         self.redraw()
+        return True
 
     def on_load_imu(self) -> None:
         path = self._ask_file("Open IMU CSV", [("CSV files", "*.csv"), ("All files", "*.*")])
@@ -799,7 +803,10 @@ class App:
         self.analysis.refresh()
 
 
-def run_app() -> None:
+def run_app(bundle_folder: str | None = None) -> None:
+    """Open the window; if `bundle_folder` is given, open that bundle first (used by run.bat)."""
     window = tk.Tk()
-    App(window)
+    app = App(window)
+    if bundle_folder:
+        app.open_bundle_path(bundle_folder)
     window.mainloop()

@@ -1,45 +1,44 @@
-﻿# Luge Start
+# Luge Start
 
-Course project for **Device Development in Top-Class Sports** (MCI, WS2026). We synchronise a luge-start video (laptop camera, tracked marker) with IMU data (Xsens DOT) and show both in a Tkinter GUI. Assessed in a Factory Acceptance Test on **10 Dec 2026**.
+Course project for **Device Development in Top-Class Sports** (MCI, WS2026). We synchronise a luge-start video (laptop camera, tracked marker) with IMU data (Xsens DOT) and show both in a Tkinter GUI. Assessed from a screen-recorded video, the source code and this Quick Start (submission via Sakai).
 
 Context for humans and for Claude Code: start with [`CLAUDE.md`](CLAUDE.md).
 
-## Quick start
-Needs **Python 3.10** (not newer: the Movella DOT SDK wheel only exists for 3.7-3.10) with Tkinter. After creating the venv, install the SDK wheel from the DOT PC SDK folder, e.g. `pip install "C:\Program Files\Movella\DOT PC SDK 2023.6\SDK Files\Python\x64\movelladot_pc_sdk-2023.6.0-cp310-none-win_amd64.whl"`, and use `numpy<2`.
+## Quick Start (no sensor, no camera needed)
+Needs **Python 3.10** with Tkinter (python.org installers include it). Tested on Windows 11.
 
-```bash
-git clone <repo-url> luge-start && cd luge-start
-python3 -m venv .venv
-source .venv/bin/activate            # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-python main.py
-```
+**Windows:** double-click `run.bat` (or run it in a terminal). On first run it creates `.venv`, installs `requirements.txt` and opens the app on the example recording in `samples/synthetic_start`.
 
-**Windows (PowerShell):** `python3` usually does not exist there (it is a Microsoft Store stub). Use `py` or `python`:
+**Linux / macOS:** `./run.sh` does the same (needs `python3` with venv and tkinter; Debian/Ubuntu: `sudo apt install python3-tk`, macOS Homebrew: `brew install python-tk`).
 
+**By hand:**
 ```powershell
-git clone <repo-url> luge-start; cd luge-start
-py -3 -m venv .venv
+git clone https://github.com/Lukas-S-Koehler/luge-start.git
+cd luge-start
+py -3.10 -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
-python main.py
+python main.py samples/synthetic_start
 ```
+(Linux/macOS: `python3 -m venv .venv && . .venv/bin/activate`, the rest is the same.) Without the folder argument the app opens empty; use **Open bundle** in the Measurement tab and pick `samples/synthetic_start`.
 
-- If `python`/`py` is not found, install Python 3.10+ from python.org, tick "Add python.exe to PATH", open a new terminal.
-- If `python` opens the Microsoft Store, switch off the "python.exe" and "python3.exe" entries in Settings â†’ Apps â†’ Advanced app settings â†’ App execution aliases.
-- If `activate` is blocked by the execution policy, run once: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+**What you see:** the Measurement tab shows the IMU (acceleration, angular rate, x-z acceleration, pitch) and the tracked marker position on one time axis, with the sync badge (green GOOD, offset -0.40 s). The Analysis tab has the video player: slider, play/pause, step by frame, a cursor in every plot, markers (add, rename, delete), "Compare..." and Save/Open bundle.
 
-Tkinter check: `python -c "import tkinter"`. If it fails: macOS Homebrew `brew install python-tk`, Debian/Ubuntu `sudo apt install python3-tk`; the python.org installers for macOS and Windows include it.
+The example is **synthetic** (a marker moving like a start, an IMU file derived from the same motion, IMU clock 0.40 s ahead of the video). It contains no people. Rebuild it with `python tools/make_sample.py`. Real recordings stay out of git (they show people); see `data/README.md`.
 
-Recordings are not in git. Copy the team's video and IMU files from the shared Drive folder into `data/` (see `data/README.md`).
+**Recording with an Xsens DOT and a webcam (optional, Windows only):** install the Movella DOT PC SDK wheel into the venv, see `requirements-record.txt`. The wheel exists only for Python 3.7 to 3.10 and needs `numpy<2`, which `requirements.txt` already pins.
 
-Course starter notebooks: `jupyter lab` and open `notebooks/`.
+Troubleshooting: if `python` is not found, install Python 3.10 from python.org and tick "Add python.exe to PATH". If `python` opens the Microsoft Store, switch off the python.exe and python3.exe entries in Settings > Apps > Advanced app settings > App execution aliases. If `activate` is blocked, run once `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`. Tkinter check: `python -c "import tkinter"`.
 
-**One-time, first person only:** `mkdir -p .claude && mv claude-commands .claude/commands`, then commit. This activates the Claude Code slash commands `/explain`, `/quiz`, `/status`, `/review-drill` for everyone (they were placed in `claude-commands/` because the tool that created this repo cannot write to `.claude/`).
+Tests (pytest is in `requirements.txt`): `python -m pytest -q`.
+
+Course starter notebooks (optional): `pip install -r requirements-dev.txt`, then `jupyter lab` and open `notebooks/`.
 
 ## Project structure
 ```
-main.py            entry point
+main.py            entry point (python main.py [bundle_folder])
+run.bat / run.sh   create the venv, install, open the example
+samples/           committed synthetic example bundle (tools/make_sample.py builds it)
 lugestart/         io/ (IMU csv), vision/ (tracker), sync/ (events, offset), record/ (webcam, Xsens SDK), gui/ (see docs/architecture.md)
 notebooks/         starter notebooks and experiments
 data/              local recordings (git-ignored)
