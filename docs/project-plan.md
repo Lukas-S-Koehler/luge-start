@@ -2,7 +2,7 @@
 
 Status: proposal v1, 26 Nov 2026, written from the audit of the repo and the 9 recordings in `data/`, the course brief, and the lecturers' announcement of the video submission. Items marked `[CONFIRM]` need an answer from the lecturers or a measurement. Targets marked *(proposed)* are ours, not the lecturers'.
 
-**Implementation marks (checked against the code on 26 Nov 2026):** `[DONE]` implemented and covered by a test or used in the app; `[PARTIAL]` exists but does not yet meet the plan; `[TODO]` not started. The package restructure of section 4 is done for the existing code (no behaviour change); 15 tests pass.
+**Implementation marks (checked against the code on 26 Nov 2026):** `[DONE]` implemented and covered by a test or used in the app; `[PARTIAL]` exists but does not yet meet the plan; `[TODO]` not started. The package restructure of section 4 is done for the existing code (no behaviour change); 31 tests pass.
 
 ## 1. What we are building and for whom
 
@@ -17,15 +17,15 @@ Status: proposal v1, 26 Nov 2026, written from the audit of the repo and the 9 r
 ### Requirements (weights from the course brief)
 | ID | Requirement | Weight | Implemented |
 |---|---|---|---|
-| M1 | IMU measures the start movement, alpha and omega in x-z (`[CONFIRM]` meaning) | 30 % | [PARTIAL] raw acc and gyro load and plot; no pitch angle, no gravity removal |
-| M2 | Camera and marker measure the start movement, x and y | 30 % | [PARTIAL] x, y in px tracked; weak (9 to 85 % found) and slow, no metres |
-| M3 | Synchronise the two measurements | 9 % | [PARTIAL] offset + shift work on synthetic data, not on real recordings |
-| M4 | GUI with a measurement tab showing the synchronised signals | 9 % | [DONE] tab loads, records, syncs, plots 3 stacked panels (no quality badge yet) |
-| O1 | Synchronised video in the measurement tab | 8 % | [TODO] only the live view while recording |
-| O2 | Save button: video and signals in a unique form | 8 % or 6 % `[CONFIRM]` | [PARTIAL] recording saves video + IMU csv + frame times to `data/<name>/`; no bundle, no Save button |
-| O3 | Markers in the signals (e.g. "1st push"), saved with the data | 6 % | [TODO] |
-| O4 | Analysis tab: save, load, visualise measurements | 8 % | [PARTIAL] "Open previous recording" loads legacy folders; Analysis tab is an empty placeholder |
-| O5 | Video player: jump to frame, vertical line in the signals | 8 % | [TODO] |
+| M1 | IMU measures the start movement, a_x-z (acceleration) and omega_x-z (angular rate) in the x-z plane (brief slide, 26 Nov: it is acceleration a, not an angle alpha; the pitch panel is an extra) | 30 % | [PARTIAL] raw acc and gyro load and plot; pitch angle alpha and gyro-y omega (x-z) are plotted in the Measurement tab; gravity removal and low-pass exist in `imu/processing.py` (synthetic tests only, not yet plotted); axis signs unchecked on a real tilt |
+| M2 | Camera and marker measure the start movement, x and y | 30 % | [PARTIAL] x, y in px tracked; ROI search and per-frame quality (size, method) implemented, but on the 9 old desk recordings still weak (10 to 85 % found, mean about 51 %) and slow (0.04 to 0.19x real time), no metres. Revisit after the S1 takes (see 5.2) |
+| M3 | Synchronise the two measurements | 9 % | [PARTIAL] offset + shift and a correlation cross-check with a good/doubtful quality (shown in the status line) work on synthetic data, not on real recordings |
+| M4 | GUI with a measurement tab showing the synchronised signals | 9 % | [DONE] tab loads, records, syncs, plots 4 stacked panels (acc, gyro, alpha/omega, marker) with a green/amber sync quality badge |
+| O1 | Synchronised video in the measurement tab | 8 % | [PARTIAL] synchronised player (video + cursor in all plots) is in the Analysis tab (`gui/analysis.py`, smoke-tested on a synthetic bundle); live view while recording in the Measurement tab; not embedded in the Measurement tab itself `[CONFIRM]` whether that matters |
+| O2 | Save button: video and signals in a unique form | 8 % or 6 % `[CONFIRM]` | [PARTIAL] recording saves video + IMU csv + frame times to `data/<name>/`; bundle read/write in `io/bundle.py` (round-trip tests), "Save bundle" and "Open bundle" buttons in the Measurement tab (smoke-tested on a real recording) |
+| O3 | Markers in the signals (e.g. "1st push"), saved with the data | 6 % | [DONE] add at cursor, rename, delete, drawn in all plots, saved in `annotations.json` (GUI smoke-tested; not yet tried by hand on a real recording) |
+| O4 | Analysis tab: save, load, visualise measurements | 8 % | [PARTIAL] Analysis tab shows 5 stacked plots on the video clock, Open/Save bundle buttons; legacy folders load via "Open previous recording"; compare view not built |
+| O5 | Video player: jump to frame, vertical line in the signals | 8 % | [DONE] slider, play/pause (0.25x to 1x), step by frame, click or drag in a plot, pick a marker; one cursor in video and all plots (`gui/analysis.py`, `vision/video.py`) |
 | O6 | Pose estimation in the analysis tab | 8 % | [TODO] |
 | O7 | Own ideas, agree with the lecturers first | `[CONFIRM]` | [TODO] |
 
@@ -37,7 +37,7 @@ Note that M1 and M2 are 60 % together and are *measurements*: the quality, units
 Good (all `[DONE]`): sensible module split, onboard 120 Hz IMU recording with BLE export, per-frame camera timestamps, both IMU CSV layouts load, readable error messages, 15 passing tests.
 Not good, in order of damage:
 1. **Sync does not work on real data.** Max-extension finds no event in 9 of 9 recordings. Still-phase onset and settle disagree by seconds on the same recording. Nothing tells the user the result is doubtful.
-2. **Tracking is weak and slow.** Marker found in 9 to 85 % of frames; about 1 min of compute per 15 s of video.
+2. **Tracking is weak and slow.** Marker found in 10 to 85 % of frames; 40 to 142 s of compute per 7.5 s clip (measured 26 Nov, after the ROI rewrite, on the old desk recordings).
 3. **No analysis layer.** Plots show raw pixels and raw IMU. No velocity, no metres, no video playback, no cursor, no markers, no saving, empty Analysis tab.
 4. **Not runnable by a stranger.** No sample data, unpinned dependencies, README placeholders, Windows-only recording entangled with the SDK, machine files in `data/`.
 5. **The sync method assumes a full luge start in view**, which we have never recorded. All our data are desk-scale tests.
@@ -54,7 +54,7 @@ Not good, in order of damage:
 
 ## 4. Architecture
 
-Current state `[PARTIAL]`: package layout `[DONE]` for existing code: `models.py` (MarkerTrack, ImuRecording, Event, SyncResult; Annotation and Recording are missing), `io/imu_csv.py`, `vision/tracker.py`, `sync/events.py`, `sync/estimate.py` (offset and shift only), `record/webcam.py`, `record/imu_recorder.py`, `gui/app.py` (still one file). Not started: `io/bundle.py`, `vision/pose.py`, `vision/video.py`, `imu/processing.py`, `sync/signals.py`, `analysis/kinematics.py`, the `gui/` split into panels. Tkinter is confined to `gui/`, the camera and Xsens SDK to `record/` (the tracker only reads video files); the queue-and-poll worker pattern is in use.
+Current state `[PARTIAL]`: package layout `[DONE]` for existing code: `models.py` (MarkerTrack, ImuRecording, Event, SyncResult; Annotation and Recording added), `io/imu_csv.py`, `io/bundle.py`, `vision/tracker.py`, `sync/events.py`, `sync/estimate.py` (offset, shift, correlation cross-check `check_sync`), `sync/signals.py`, `record/webcam.py`, `record/imu_recorder.py`, `gui/app.py` (still one file). `vision/video.py`, `imu/processing.py`, `analysis/kinematics.py` and `gui/analysis.py` (Analysis tab) are `[DONE]`. Not started: `vision/pose.py`, the further `gui/` split into panels. Tkinter is confined to `gui/`, the camera and Xsens SDK to `record/` (the tracker only reads video files); the queue-and-poll worker pattern is in use.
 
 ```
 lugestart/
@@ -89,23 +89,24 @@ Rules: only `gui/` imports Tkinter; only `record/` imports the Xsens SDK or touc
 ## 5. The core technical decisions
 
 ### 5.1 IMU (M1)
-- `[DONE]` Load both export layouts, drop the all-zero startup row, units constants (`imu.py`, `tests/test_imu.py`). Raw values are kept untouched; derived signals will live in `imu/processing.py` `[TODO]`.
+- `[DONE]` Load both export layouts, drop the all-zero startup row, units constants (`imu.py`, `tests/test_imu.py`). Raw values are kept untouched; derived signals live in `imu/processing.py` `[DONE]` (module + synthetic tests; alpha and omega shown in the GUI).
 - `[DONE]` Onboard 120 Hz recording with BLE export from the Xsens DOT (`imu_recorder.py`, Windows + SDK).
-- **alpha and omega in x-z:** most plausible reading is the *pitch angle* alpha and *angular rate* omega about the axis that tilts in the x-z plane. We show: angular rate about each axis, orientation from the sensor's Euler angles (check against integrating gyro), and linear acceleration with gravity removed. `[TODO]` (none of the derived signals exist yet). Ask the lecturers to confirm the meaning (`[CONFIRM]`, question 1) and put the sensor axis definition with a sketch in `decisions.md`.
+- **alpha and omega in x-z:** most plausible reading is the *pitch angle* alpha and *angular rate* omega about the axis that tilts in the x-z plane. We show: angular rate about each axis, orientation from the sensor's Euler angles (check against integrating gyro), and linear acceleration with gravity removed. `[PARTIAL]` (pitch by complementary filter, gravity-removed x-z acceleration and zero-phase low-pass exist; Euler cross-check, GUI plots and axis-sign check on a real tilt are still open). Ask the lecturers to confirm the meaning (`[CONFIRM]`, question 1) and put the sensor axis definition with a sketch in `decisions.md`.
 - Never integrate acceleration to position (drifts). Integrating over a few seconds is allowed only for the *shape* of a velocity-like signal.
 - Units: acceleration m/s^2 and angular rate deg/s are consistent with the data and the manual; confirm once from the manual page and record it.
 
 ### 5.2 Video tracking (M2)
 - **Marker:** `[DONE]` ArUco `DICT_6X6_250`, ID 42 (starter notebook 01), detector tuned for motion blur (`make_detector`), fallback chain CLAHE / 2x upscale / sharpen (`find_marker_centre`). `[TODO]` Measure the printed marker side length in mm and store it: it gives a pixel-to-metre scale near the marker plane.
 - **Speed:** `[TODO]` (currently every frame is searched in full, up to four passes). Detect on the full frame only when the marker is lost; otherwise search a region around the last position (typically 5 to 10 times faster), and fall back to the existing CLAHE / upscale / sharpen chain. Target: a 15 s clip tracks in under 15 s *(proposed)*.
-- **Quality:** `[TODO]` (the track holds only x, y with NaN gaps). Per frame store `found`, detection method, and marker size in px. Gaps are NaN in the raw track; a separate smoothed/interpolated track is used for analysis and is clearly labelled.
+  `[PARTIAL]` ROI search and the fallback chain are implemented (`track_marker`), but the benchmark on the 9 desk recordings (26 Nov) shows no gain: 0.04 to 0.19x real time, because lost frames re-run the full-frame chain. **Deferred decision (26 Nov):** those recordings predate the recording protocol, so tune only after the S1 takes exist. Revisit trigger: if on S1 the found rate is below 95 % or a clip takes longer than real time, limit the heavy fallbacks to every few lost frames and widen the ROI by prediction.
+- **Quality:** `[DONE]` (`size_px`, `method`, `found` on `MarkerTrack`; saved in `track.csv`, not yet shown in the GUI). Per frame store `found`, detection method, and marker size in px. Gaps are NaN in the raw track; a separate smoothed/interpolated track is used for analysis and is clearly labelled.
 - **Camera set-up that the tracker needs** `[PARTIAL]`: `open_camera` sets MJPG, 1280x720, 60 fps requested, optional short manual exposure, `record_webcam` writes real per-frame times to `<video>.times.csv` and `track_marker` uses them; a camera-and-marker preview exists (`preview_camera`). Still to decide by measurement, `decisions.md` D3): fixed tripod, side view, marker large enough (measure the smallest detected size), 60 fps if the camera delivers it, short exposure if light allows, per-frame timestamps always.
 - Pixels remain the primary unit; metres are shown when the marker size is known and the motion is roughly parallel to the image plane (state the limitation).
 
 ### 5.3 Synchronisation (M3), the part that must be redesigned
 **Decision (26 Nov, from the team):** the primary sync landmark is the one the lecturers intended: the **static point at maximum extension**, the instant mid-start where the athlete is pushed furthest back, position is at its extreme and velocity crosses zero. It is visible in both signals (marker x(t) has a turning point; the IMU velocity-like signal crosses zero). It is the key goal of M3 and stays the primary method.
 
-`[PARTIAL]` What exists: max-extension events and still-phase onset/settle events in video and IMU (`events.py`), offset and `shift_imu` (`sync.py`), automatic axis/sign flip retry and a still-phase fallback in the GUI. All of it is tested on synthetic data only. On our 9 desk recordings no max-extension event was found, because those recordings contain no start-like pull-back and push. That is a data problem as much as an algorithm problem, so:
+`[PARTIAL]` What exists: a correlation cross-check of marker speed vs IMU angular-rate magnitude that marks the sync *good* or *doubtful* (`check_sync`, point 3 and 4 below, synthetic tests), max-extension events and still-phase onset/settle events in video and IMU (`events.py`), offset and `shift_imu` (`estimate.py`), automatic axis/sign flip retry and a still-phase fallback in the GUI. All of it is tested on synthetic data only. On our 9 desk recordings no max-extension event was found, because those recordings contain no start-like pull-back and push. That is a data problem as much as an algorithm problem, so:
 
 1. **Recordings that contain the landmark.** Every take must include a clear start-like movement: pull back to a visible extreme, then push. The existing "HOLD STILL" countdown stays, so a still phase before the movement gives a second landmark (onset). A short sync shake before the movement is an optional extra landmark when the movement itself is weak.
 2. **Robust max-extension detection** in both signals: marker x smoothed (gaps filled, quality-weighted), IMU velocity-like signal from the high-passed acceleration along the movement axis; the movement axis and direction are auto-detected from the data (largest variance), not set by the user. Report the extreme time with an uncertainty (width of the flat region).
@@ -122,7 +123,7 @@ Rules: only `gui/` imports Tkinter; only `record/` imports the Xsens SDK or touc
 MediaPipe Pose (or similar) on the stored video, results cached in the bundle, joint angles (e.g. trunk, hip, knee, elbow) plotted over time with the shared cursor and skeleton drawn on the frame. Needs lecturer confirmation that a ready-made library is allowed if referenced (`[CONFIRM]`, question 6) and a dependency decision (it is large). Build last, behind an optional extra.
 
 ## 6. Data: the recording bundle (O2, O4)
-`[PARTIAL]` Today a recording is a legacy folder `data/<name>/` with `<name>.mp4`, `<name>.mp4.times.csv` and `<name>_imu.csv`, which the app can open. `meta.json`, `track.csv`, `sync.json`, `annotations.json`, `pose.json`, schema versioning and the Save button are `[TODO]`.
+`[PARTIAL]` Today a recording is a legacy folder `data/<name>/` with `<name>.mp4`, `<name>.mp4.times.csv` and `<name>_imu.csv`, which the app can open. `meta.json`, `track.csv`, `sync.json`, `annotations.json` and schema versioning are `[DONE]` in `io/bundle.py` (`save_bundle`, `load_bundle`, round-trip tests); `pose.json`, the Save/Open buttons are `[DONE]`; `pose.json` and the automatic upgrade of legacy folders on open are `[TODO]`.
 
 One folder, self-describing, versioned:
 ```
@@ -140,7 +141,7 @@ One folder, self-describing, versioned:
 Rules: raw files are never modified; everything derived can be regenerated; `schema_version` is checked on load with a clear message; the Save button writes the whole bundle (this *is* the "unique form"); legacy folders `data/<name>/<name>.mp4 + _imu.csv` are still readable and upgraded on open. Unit tests round-trip a bundle.
 
 ## 7. GUI plan (M4, O1, O3, O4, O5)
-`[PARTIAL]` Implemented in `gui.py`: two tabs; Measurement tab with open previous recording, load IMU, load video, Synchronise, camera check, record IMU + webcam (duration, camera index, IMU address memory, name, short exposure), live view with countdown, status line with error colouring, worker threads with queue polling, three stacked plots (acceleration, angular rate, marker px) with the sync line. Not implemented: sync quality badge, Analysis tab content (a one-line placeholder), video player and cursor, annotations, save/load bundle, compare, pose, manual sync override, advanced popover.
+`[PARTIAL]` Implemented in `gui.py`: two tabs; Measurement tab with open previous recording, load IMU, load video, Synchronise, camera check, record IMU + webcam (duration, camera index, IMU address memory, name, short exposure), live view with countdown, status line with error colouring, worker threads with queue polling, three stacked plots (acceleration, angular rate, marker px) with the sync line. Not implemented: Analysis tab content (a one-line placeholder), video player and cursor, annotations, save/load bundle, compare, pose, manual sync override, advanced popover.
 
 
 **Measurement tab** (record + live) `[PARTIAL]`: camera check, IMU connect, hold/GO countdown (optional shake), record, export, auto-track, auto-sync, status. Only enabled if the SDK/camera exist; otherwise it explains what is missing and points to Analysis.
@@ -183,7 +184,7 @@ Dates are a proposal: the Sakai deadline is `[CONFIRM]`. Assume an **internal fe
 |---|---|---|
 | **0. Foundations** (27 to 28 Nov) `[PARTIAL]`: process, plan, submission checklist and tracker docs written; deps pinned and split, `.gitattributes`, package restructure done; lecturer questions answered by the team (section 11); CI workflow written (`.github/workflows/tests.yml`, not yet run on GitHub); S1 recordings and sample data still open | Commit the working tree; send the lecturer questions (section 11); restructure package per section 4 without changing behaviour; pin deps; CI; sample-data policy; S1 recordings made | tests still green after restructure; S1 data on the Drive; questions sent |
 | **1. Reliable base** (28 Nov to 2 Dec) `[TODO]` | New tracker (ROI search, quality flags, speed); IMU processing (gravity removal, pitch, units); sync from max extension (primary) + onset/settle + cross-correlation check + quality + manual override; bundle read/write | S1/S2 takes: sync within one frame of the max-extension landmark on at least 4 of 5; tracker under real-time and at least 95 % found where the marker is fully visible *(proposed)*; GUI shows the quality badge; M1 to M3 evidence logged in the tracker |
-| **2. Analysis tab** `[TODO]` (2 to 5 Dec) | Video panel, player, shared cursor, plots on common timeline, kinematics (speed, acceleration, metres), acceleration overlay validation, annotations, save/load | O1, O3, O4, O5 shown on the sample bundle; save, restart, load gives an identical view |
+| **2. Analysis tab** `[PARTIAL]` (2 to 5 Dec; built 26 Nov: player, cursor, plots, kinematics, metres from marker size, acceleration check, markers, save/load; open: try on a real S1 take, compare view) | Video panel, player, shared cursor, plots on common timeline, kinematics (speed, acceleration, metres), acceleration overlay validation, annotations, save/load | O1, O3, O4, O5 shown on the sample bundle; save, restart, load gives an identical view |
 | **3. Hardening + recording flow** `[TODO]` (5 to 8 Dec) | Countdown (HOLD STILL, GO, optional shake) and an on-screen reminder to pull back and push in the Measurement tab; S2/S3 recordings; failure-case tests; `/review-drill` | a fresh S2 take records, tracks, syncs and loads end to end; failure messages checked |
 | **4. Optionals** `[TODO]` (8 to 9 Dec) | Pose (O6) if the library is allowed and time remains; O7 comparison view if agreed | each shown on the sample bundle |
 | **5. Submission package** `[TODO]` (9 to 12 Dec) | Grader README and Quick Start, launchers, clean-machine test, docs and AI-use log final, record and edit the video, submit | every item in `docs/submission-checklist.md` ticked |

@@ -30,13 +30,16 @@ from PIL import Image, ImageTk
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
 
+from ..io.bundle import is_bundle, load_bundle, save_bundle
 from ..io.imu_csv import load_imu
-from ..models import ImuRecording, MarkerTrack, SyncResult
+from ..imu.processing import pitch_deg
+from ..models import Annotation, ImuRecording, MarkerTrack, Recording, SyncResult
 from ..record.imu_recorder import DEFAULT_IMU_ADDRESS, RECORDING_RATE_HZ, ImuRecorder, ImuRecorderError
 from ..record.webcam import preview_camera, record_webcam
-from ..sync.estimate import estimate_offset, shift_imu
+from ..sync.estimate import check_sync, estimate_offset, shift_imu
 from ..sync.events import (find_event_imu, find_event_video,
                            find_still_event_imu, find_still_event_video)
+from .analysis import AnalysisTab
 from ..vision.tracker import DEFAULT_MARKER_ID, find_marker_centre, make_detector, track_marker
 
 DATA_DIR = "data"
@@ -106,6 +109,10 @@ class App:
         self.track: MarkerTrack | None = None
         self.sync: SyncResult | None = None
         self.imu_shifted: ImuRecording | None = None
+        self.imu_path = ""                 # raw files of what is loaded (needed to save a bundle)
+        self.annotations: list[Annotation] = []
+        self.meta: dict = {}               # notes kept with a bundle (marker size, operator ...)
+        self.recording_name = ""
         self._jobs: queue.Queue[Callable[[], None]] = queue.Queue()
         self._buttons: list[ttk.Button] = []
         self._latest_frame: np.ndarray | None = None   # written by the recording thread
@@ -113,17 +120,17 @@ class App:
         self._live_photo = None                         # keeps the Tk image alive
 
         window.title("Luge Start")
-        window.geometry("1100x800")
+        window.geometry("1350x850")
 
         notebook = ttk.Notebook(window)
         notebook.pack(fill="both", expand=True, padx=10, pady=10)
         self.measurement_tab = ttk.Frame(notebook)
-        analysis_tab = ttk.Frame(notebook)
+        analysis_frame = ttk.Frame(notebook)
         notebook.add(self.measurement_tab, text="Measurement")
-        notebook.add(analysis_tab, text="Analysis")
-        ttk.Label(analysis_tab, text="Analysis: optional (O4, O5, O6)").pack(pady=20)
+        notebook.add(analysis_frame, text="Analysis")
 
         self._build_measurement_tab()
+        self.analysis = AnalysisTab(analysis_frame, self)
         self.redraw()
         self._poll_jobs()
 
@@ -141,6 +148,8 @@ class App:
         self._add_button(files, "Load IMU file", self.on_load_imu)
         self._add_button(files, "Load video", self.on_load_video)
         self._add_button(files, "Synchronise", self.on_sync)
+        self._add_button(files, "Open bundle", self.on_open_bundle)
+        self._add_button(files, "Save bundle", self.on_save_bundle)
 
         record = ttk.Frame(self.measurement_tab)
         record.pack(fill="x", pady=(0, 4))
@@ -194,11 +203,17 @@ class App:
         self.status_label = ttk.Label(self.measurement_tab, textvariable=self.status_var, wraplength=1000)
         self.status_label.pack(fill="x", pady=(0, 6))
 
+        self.badge = tk.Label(self.measurement_tab, text="Sync: not done", anchor="w",
+                              padx=8, pady=2, bg="#e0e0e0", fg="black")
+        self.badge.pack(fill="x", pady=(0, 4))
+
         self.live_label = ttk.Label(self.measurement_tab, anchor="center")   # shown while recording
-        self.figure = Figure(figsize=(10, 6.5), tight_layout=True)
-        self.ax_acc = self.figure.add_subplot(3, 1, 1)
-        self.ax_gyr = self.figure.add_subplot(3, 1, 2, sharex=self.ax_acc)
-        self.ax_marker = self.figure.add_subplot(3, 1, 3, sharex=self.ax_acc)
+        self.figure = Figure(figsize=(10, 7.5), tight_layout=True)
+        self.ax_acc = self.figure.add_subplot(4, 1, 1)
+        self.ax_gyr = self.figure.add_subplot(4, 1, 2, sharex=self.ax_acc)
+        self.ax_alpha = self.figure.add_subplot(4, 1, 3, sharex=self.ax_acc)
+        self.ax_marker = self.figure.add_subplot(4, 1, 4, sharex=self.ax_acc)
+        self.ax_omega = self.ax_alpha.twinx()
         self.canvas = FigureCanvasTkAgg(self.figure, master=self.measurement_tab)
         self.canvas.get_tk_widget().pack(fill="both", expand=True)
 
@@ -274,6 +289,8 @@ class App:
         dialog.grab_set()
 
     def _open_recording(self, video_path: str, imu_path: str) -> None:
+        self.annotations, self.meta = [], {}
+        self.recording_name = os.path.basename(os.path.dirname(video_path))
         if not self.load_imu_path(imu_path):
             return
 
@@ -289,6 +306,60 @@ class App:
 
         self._run_in_thread(work)
 
+    # ---- bundles (save / open one self-describing folder) ----------------
+
+    def on_save_bundle(self) -> None:
+        if self.imu is None or self.track is None:
+            self.set_status("Nothing to save: load an IMU file and a video first.", error=True)
+            return
+        name = self.recording_name or os.path.splitext(os.path.basename(self.track.source))[0]
+        folder = filedialog.asksaveasfilename(
+            title="Save bundle as (a folder with this name is created)",
+            initialdir=DATA_DIR if os.path.isdir(DATA_DIR) else ".", initialfile=name + "_bundle")
+        if not folder:
+            return
+        meta = dict(self.meta)
+        size_mm = self.analysis.marker_size_mm
+        if size_mm:
+            meta["marker_size_mm"] = size_mm
+        else:
+            meta.pop("marker_size_mm", None)
+        rec = Recording(name=name, video_path=self.track.source, imu_path=self.imu_path,
+                        imu=self.imu, track=self.track, sync=self.sync, annotations=self.annotations, meta=meta)
+        try:
+            save_bundle(rec, folder)
+        except (ValueError, OSError) as err:
+            self.set_status(f"Not saved: {err}", error=True)
+            return
+        self.set_status(f"Saved bundle to {folder}")
+
+    def on_open_bundle(self) -> None:
+        folder = filedialog.askdirectory(title="Open bundle folder",
+                                         initialdir=DATA_DIR if os.path.isdir(DATA_DIR) else ".")
+        if not folder:
+            return
+        if not is_bundle(folder):
+            self.set_status(f"{folder} is not a bundle (no meta.json). "
+                            "Use 'Open previous recording' for plain recordings.", error=True)
+            return
+        try:
+            rec = load_bundle(folder)
+        except (ValueError, OSError, KeyError) as err:
+            self.set_status(f"Bundle not opened: {err}", error=True)
+            return
+        self.imu, self.imu_path, self.track = rec.imu, rec.imu_path, rec.track
+        self.annotations, self.recording_name = rec.annotations, rec.name
+        self.sync, self.meta = rec.sync, rec.meta
+        self.analysis.set_marker_size(rec.meta.get("marker_size_mm"))
+        self.imu_shifted = shift_imu(rec.imu, rec.sync) if rec.sync else None
+        text = f"Opened bundle {rec.name}"
+        if rec.sync:
+            text += f", sync from file: offset {rec.sync.offset_s:+.2f} s, {rec.sync.quality}"
+        if rec.track is None:
+            text += ". No cached tracking in this bundle."
+        self.set_status(text)
+        self.redraw()
+
     def on_load_imu(self) -> None:
         path = self._ask_file("Open IMU CSV", [("CSV files", "*.csv"), ("All files", "*.*")])
         if path:
@@ -302,6 +373,7 @@ class App:
             self.set_status(f"IMU file not loaded: {err}", error=True)
             return False
         self.imu = imu
+        self.imu_path = path
         self._reset_sync()
         self.set_status(f"IMU: {os.path.basename(path)}, {len(imu.t_s)} samples, {imu.t_s[-1]:.1f} s")
         self.redraw()
@@ -542,6 +614,9 @@ class App:
         self.sync = None
         self.imu_shifted = None
 
+    def _quality_text(self) -> str:
+        return f"Sync quality: {self.sync.quality.upper()} ({self.sync.note})."
+
     @staticmethod
     def _try_both(find, mirror: bool):
         """find(mirror) with the user's choice, then with the opposite. Returns (event, flipped)."""
@@ -578,11 +653,12 @@ class App:
             still = self._still_events()      # fallback: movement start / stop
             if still is not None:
                 video_event, imu_event = still
-                self.sync = estimate_offset(video_event, imu_event)
+                self.sync = check_sync(estimate_offset(video_event, imu_event), self.track, self.imu)
                 self.imu_shifted = shift_imu(self.imu, self.sync)
                 self.set_status(
                     f"Fallback sync on '{video_event.label}' (no max-extension event: {err}). "
-                    f"IMU shifted by {self.sync.offset_s:+.2f} s.")
+                    f"IMU shifted by {self.sync.offset_s:+.2f} s. {self._quality_text()}",
+                    error=self.sync.quality == "doubtful")
                 self.redraw()
                 return
             self._reset_sync()
@@ -595,20 +671,42 @@ class App:
             notes.append("video x direction flipped automatically")
         if flipped_imu:
             notes.append("IMU sign flipped automatically")
-        self.sync = estimate_offset(video_event, imu_event)
+        self.sync = check_sync(estimate_offset(video_event, imu_event), self.track, self.imu)
         self.imu_shifted = shift_imu(self.imu, self.sync)
         self.set_status(
             f"Synchronised: event at {video_event.t_s:.2f} s in the video, "
-            f"{imu_event.t_s:.2f} s in the IMU, IMU shifted by {self.sync.offset_s:+.2f} s."
-            + (f" ({'; '.join(notes)})" if notes else "")
+            f"{imu_event.t_s:.2f} s in the IMU, IMU shifted by {self.sync.offset_s:+.2f} s. "
+            + self._quality_text()
+            + (f" ({'; '.join(notes)})" if notes else ""),
+            error=self.sync.quality == "doubtful",
         )
         self.redraw()
 
     # ---- plotting -------------------------------------------------------
 
+    def _update_badge(self) -> None:
+        if self.sync is None:
+            self.badge.configure(text="Sync: not done", bg="#e0e0e0", fg="black")
+        elif self.sync.quality == "good":
+            self.badge.configure(text=f"Sync GOOD: offset {self.sync.offset_s:+.3f} s ({self.sync.note})",
+                                 bg="#2e7d32", fg="white")
+        else:
+            self.badge.configure(text=f"Sync DOUBTFUL: offset {self.sync.offset_s:+.3f} s ({self.sync.note})",
+                                 bg="#f9a825", fg="black")
+
+    def _plot_alpha_omega(self, imu: ImuRecording) -> None:
+        """M1: pitch angle alpha and angular rate omega in the x-z plane (rotation about y)."""
+        alpha = pitch_deg(imu)
+        self.ax_alpha.plot(imu.t_s, alpha, color="#005f73", linewidth=1.0, label="alpha (pitch)")
+        self.ax_omega.plot(imu.t_s, imu.gyr[:, 1], color="#ae2012", linewidth=0.8, alpha=0.8,
+                           label="omega (gyro y)")
+        self.ax_alpha.set_ylabel("alpha [deg]", color="#005f73")
+        self.ax_omega.set_ylabel(f"omega [{imu.gyr_unit}]", color="#ae2012")
+
     def redraw(self) -> None:
-        for ax in (self.ax_acc, self.ax_gyr, self.ax_marker):
+        for ax in (self.ax_acc, self.ax_gyr, self.ax_alpha, self.ax_omega, self.ax_marker):
             ax.clear()
+        self._update_badge()
 
         imu = self.imu_shifted or self.imu          # shifted copy once synchronised
         if imu is not None:
@@ -616,6 +714,7 @@ class App:
                 self.ax_acc.plot(imu.t_s, imu.acc[:, k], label=axis, linewidth=0.9)
                 self.ax_gyr.plot(imu.t_s, imu.gyr[:, k], label=axis, linewidth=0.9)
             self.ax_acc.legend(loc="upper right", ncol=3, fontsize=8)
+            self._plot_alpha_omega(imu)
         else:
             self.ax_acc.text(0.5, 0.5, "no IMU data", ha="center", va="center", transform=self.ax_acc.transAxes)
 
@@ -628,7 +727,7 @@ class App:
                                 transform=self.ax_marker.transAxes)
 
         if self.sync is not None:
-            for ax in (self.ax_acc, self.ax_gyr, self.ax_marker):
+            for ax in (self.ax_acc, self.ax_gyr, self.ax_alpha, self.ax_marker):
                 ax.axvline(self.sync.video_event.t_s, color="#bb3e03", linestyle="--", linewidth=1.2)
 
         self.ax_acc.set_ylabel(f"acceleration [{imu.acc_unit if imu else '?'}]")
@@ -636,6 +735,7 @@ class App:
         self.ax_marker.set_ylabel("marker [px]")
         self.ax_marker.set_xlabel("time on the video clock [s]" if self.sync else "time [s]")
         self.canvas.draw_idle()
+        self.analysis.refresh()
 
 
 def run_app() -> None:

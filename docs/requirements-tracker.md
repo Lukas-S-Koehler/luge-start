@@ -11,11 +11,11 @@ Status: `todo` / `wip` / `works on sample` / `works on fresh recording` (FAT-rea
 | M2 | Camera and marker: starting movement x, y | 30 % | | wip | `vision/tracker.py` | synthetic video `tests/test_video_tracking.py`; real, 2026-11-26 audit: marker found in 9-85 % of frames across 9 recordings, tracking about 1 min per 15 s video | |
 | M3 | Synchronise the two measurements | 9 % | | wip, **not reliable** | `sync/events.py`, `sync/estimate.py` | synthetic: `tests/test_sync.py`. Real, 2026-11-26 audit of 9 self-made recordings: max-extension finds no event in any; still-phase offsets inconsistent (onset vs settle differ by seconds), 4 of 9 find nothing | |
 | M4 | GUI, measurement tab with synchronised signals | 9 % | | wip | `gui.py` | window loads IMU/video, records both, synchronises, plots; checked with synthetic data 2026-11-11 | |
-| O1 | Synchronised video in the measurement tab | 8 % | | todo | `gui.py` | only the live view during recording exists; no playback of a loaded video | |
+| O1 | Synchronised video in the measurement tab | 8 % | | partial | `gui/analysis.py`, `vision/video.py` | player with cursor in the Analysis tab; smoke-tested on a synthetic bundle | |
 | O2 | Save button: video and signals in a unique form | 8 % or 6 % `[CONFIRM]` | | todo | new `storage.py` | | |
-| O3 | Markers in the signals, saved with video and signals | 6 % | | todo | `gui.py`, `storage.py` | | |
-| O4 | Analysis tab: save, load, visualise measurements | 8 % | | todo | `gui.py`, `storage.py` | | |
-| O5 | Video player: jump to frame, vertical line in signals | 8 % | | todo | `gui.py` | not built | |
+| O3 | Markers in the signals, saved with video and signals | 6 % | | done | `gui/analysis.py`, `io/bundle.py` | add/rename/delete at cursor, saved in annotations.json; smoke-tested | |
+| O4 | Analysis tab: save, load, visualise measurements | 8 % | | partial | `gui/analysis.py`, `io/bundle.py` | plots, open/save bundle; compare view missing | |
+| O5 | Video player: jump to frame, vertical line in signals | 8 % | | done | `gui/analysis.py` | slider, play, step, click a plot; smoke-tested | |
 | O6 | Pose estimation in the analysis tab | 8 % | | todo | new `pose.py` | | |
 | O7 | Own idea (agree with the lecturers first) | `[CONFIRM]` | | none | | | |
 

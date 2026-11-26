@@ -89,3 +89,26 @@ def test_sidecar_times_override_video_fps(tmp_path):
 def test_missing_video_raises_clear_error(tmp_path):
     with pytest.raises(ValueError, match="Cannot open video"):
         track_marker(str(tmp_path / "nope.mp4"))
+
+
+def test_quality_fields_and_roi_search(tmp_path):
+    centres = [(150 + 8 * i, 240.0) for i in range(N)]
+    centres[10] = None
+    video = tmp_path / "v.mp4"
+    _write_video(video, centres)
+    track = track_marker(str(video))
+    assert track.found.sum() == N - 1
+    assert np.allclose(track.size_px[track.found], 80, atol=4)      # marker is 80 px wide
+    assert np.isnan(track.size_px[10]) and track.method[10] == ""
+    assert track.method[0] == "plain"                                # first frame: full search
+    assert all(m.startswith("roi:") for m in track.method[12:])     # after the gap it is followed in a ROI
+
+
+def test_marker_jumping_out_of_the_roi_is_recovered(tmp_path):
+    centres = [(120.0, 100.0)] * 5 + [(520.0, 380.0)] * 5          # jump of ~570 px in one frame
+    video = tmp_path / "v.mp4"
+    _write_video(video, centres)
+    track = track_marker(str(video))
+    assert track.found.all()
+    assert np.allclose(track.x_px[5:], 520.0, atol=2.0)
+    assert not track.method[5].startswith("roi:")                    # fell back to the full frame

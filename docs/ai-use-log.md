@@ -8,3 +8,5 @@ Until we know better, we log honestly every time AI wrote or changed project cod
 |---|---|---|---|---|---|
 | 2026-11-09 | Lukas | Claude | Project scaffold: structure, docs, code stubs, slash commands | whole repo | (to review) |
 | 2026-11-11 | Lukas | Claude | IMU loader, SDK recorder (Bluetooth), webcam recording, ArUco tracking, event detection, sync, Tkinter window, tests | `lugestart/imu.py`, `imu_recorder.py`, `video_tracking.py`, `events.py`, `sync.py`, `gui.py`, `tests/`, `experiments/sdk_try/` | (to review: quiz pending, nobody has ticked understood yet) |
+| 2026-11-26 | Lukas | Claude | Phase 1 step 1: IMU processing (pitch by complementary filter, gravity removal, zero-phase low-pass) | `lugestart/imu/`, `tests/test_imu_processing.py` | (to review: quiz pending) |
+| 2026-11-26 | Lukas | Claude | Phase 2: Analysis tab (video player, shared cursor, markers, kinematics, acceleration sync check) | `lugestart/gui/analysis.py`, `lugestart/vision/video.py`, `lugestart/analysis/kinematics.py`, `tests/test_kinematics.py` | (to review: quiz pending) |

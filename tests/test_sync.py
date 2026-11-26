@@ -94,3 +94,47 @@ def test_still_event_onset_in_video_and_imu():
                        acc_unit="m/s^2", gyr_unit="deg/s", source="synthetic")
     sync = estimate_offset(find_still_event_video(track), find_still_event_imu(imu))
     assert sync.offset_s == pytest.approx(-1.0, abs=0.1)
+
+
+# ---- cross-check by correlation (quality of the sync) ----
+
+def _imu_with_activity(offset_true_s, rate_hz=120.0):
+    """IMU whose angular rate follows the marker speed, clock offset_true_s before the video."""
+    t_imu = np.arange(0, 8.0, 1 / rate_hz)
+    t_video = t_imu + offset_true_s
+    speed = np.abs(np.gradient(_x_px(t_video), t_video))
+    gyr = np.zeros((len(t_imu), 3))
+    gyr[:, 1] = speed / 10.0
+    return ImuRecording(t_s=t_imu, acc=np.zeros((len(t_imu), 3)), gyr=gyr, acc_unit="m/s^2",
+                        gyr_unit="deg/s", source="synthetic")
+
+
+def test_check_sync_good_when_events_and_correlation_agree():
+    from lugestart.sync.estimate import check_sync
+    track, imu = _video_track(), _imu_with_activity(1.0)
+    sync = estimate_offset(find_event_video(track), find_event_imu(_imu(1.0)))
+    sync = estimate_offset(sync.video_event, sync.video_event.__class__(t_s=sync.video_event.t_s - 1.0, label="imu"))
+    checked = check_sync(sync, track, imu)
+    assert checked.quality == "good", checked.note
+    assert checked.check_offset_s == pytest.approx(1.0, abs=1 / 30)
+    assert checked.check_corr > 0.9
+
+
+def test_check_sync_doubtful_when_event_offset_is_wrong():
+    from lugestart.models import Event
+    from lugestart.sync.estimate import check_sync
+    track, imu = _video_track(), _imu_with_activity(1.0)
+    wrong = estimate_offset(Event(5.0, "v"), Event(3.5, "i"))        # offset 1.5 s, truth is 1.0 s
+    checked = check_sync(wrong, track, imu)
+    assert checked.quality == "doubtful"
+    assert checked.check_offset_s == pytest.approx(1.0, abs=1 / 30)  # correlation still finds the truth
+    assert "correlation says" in checked.note
+
+
+def test_check_sync_doubtful_when_imu_is_flat():
+    from lugestart.models import Event
+    from lugestart.sync.estimate import check_sync
+    track = _video_track()
+    flat = _imu(1.0); flat.gyr[:] = 0
+    checked = check_sync(estimate_offset(Event(5.0, "v"), Event(4.0, "i")), track, flat)
+    assert checked.quality == "doubtful"

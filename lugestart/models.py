@@ -5,7 +5,7 @@ tested separately. Units are part of the field names or documented here.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -23,6 +23,14 @@ class MarkerTrack:
     y_px: np.ndarray   # (N,)
     fps: float         # frames per second used to build t_s
     source: str        # path of the video file
+    # Per-frame quality (filled by the tracker; None for tracks built by hand).
+    size_px: np.ndarray | None = None   # (N,) mean marker side length, NaN if lost
+    method: np.ndarray | None = None    # (N,) how it was found, e.g. "roi:plain"; "" if lost
+
+    @property
+    def found(self) -> np.ndarray:
+        """(N,) bool, True where the marker was detected."""
+        return ~np.isnan(self.x_px)
 
 
 @dataclass
@@ -58,3 +66,35 @@ class SyncResult:
     offset_s: float
     video_event: Event
     imu_event: Event
+    # Cross-check by correlation (filled by sync.estimate.check_sync).
+    quality: str = "unchecked"          # "good", "doubtful" or "unchecked"
+    check_offset_s: float | None = None  # best offset found by correlation
+    check_corr: float | None = None      # correlation at that offset (-1..1)
+    check_margin: float | None = None    # peak minus best correlation elsewhere
+    note: str = ""                       # one-line reason, shown in the GUI
+
+
+@dataclass
+class Annotation:
+    """A user marker such as "1st push", on the video clock."""
+
+    t_s: float
+    label: str
+    source: str = "manual"   # "manual" or "auto"
+
+
+@dataclass
+class Recording:
+    """Everything belonging to one recording (what a bundle folder holds).
+
+    Raw inputs are video_path and imu_path; the rest is derived and may be None.
+    """
+
+    name: str
+    video_path: str
+    imu_path: str
+    imu: ImuRecording | None = None
+    track: MarkerTrack | None = None
+    sync: SyncResult | None = None
+    annotations: list[Annotation] = field(default_factory=list)
+    meta: dict = field(default_factory=dict)   # free notes: operator, camera, marker size ...
