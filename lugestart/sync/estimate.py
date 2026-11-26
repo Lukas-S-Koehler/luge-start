@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import dataclasses
 
-from .models import Event, ImuRecording, SyncResult
+from ..models import Event, ImuRecording, SyncResult
 
 
 def estimate_offset(video_event: Event, imu_event: Event) -> SyncResult:

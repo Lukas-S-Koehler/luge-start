@@ -2,7 +2,7 @@
 
 Status: proposal v1, 26 Nov 2026, written from the audit of the repo and the 9 recordings in `data/`, the course brief, and the lecturers' announcement of the video submission. Items marked `[CONFIRM]` need an answer from the lecturers or a measurement. Targets marked *(proposed)* are ours, not the lecturers'.
 
-**Implementation marks (checked against the code on 26 Nov 2026):** `[DONE]` implemented and covered by a test or used in the app; `[PARTIAL]` exists but does not yet meet the plan; `[TODO]` not started. The code is still the flat `lugestart/` layout (`models, imu, video_tracking, events, sync, imu_recorder, gui`); the restructure in section 4 has not happened. 15 tests pass.
+**Implementation marks (checked against the code on 26 Nov 2026):** `[DONE]` implemented and covered by a test or used in the app; `[PARTIAL]` exists but does not yet meet the plan; `[TODO]` not started. The package restructure of section 4 is done for the existing code (no behaviour change); 15 tests pass.
 
 ## 1. What we are building and for whom
 
@@ -54,7 +54,7 @@ Not good, in order of damage:
 
 ## 4. Architecture
 
-Current state `[PARTIAL]`: flat modules exist as `models.py` (MarkerTrack, ImuRecording, Event, SyncResult; Annotation and Recording are missing), `imu.py` (= `io/imu_csv.py`), `video_tracking.py` (tracker + camera + recording, to be split), `events.py` + `sync.py` (= `sync/`), `imu_recorder.py` (= `record/`), `gui.py` (one file). Not started: `io/bundle.py`, `vision/pose.py`, `vision/video.py`, `imu/processing.py`, `sync/signals.py`, `sync/estimate.py`, `analysis/kinematics.py`, `gui/` split. Tkinter is already confined to `gui.py` and the Xsens SDK to `imu_recorder.py`; the queue-and-poll worker pattern is in use.
+Current state `[PARTIAL]`: package layout `[DONE]` for existing code: `models.py` (MarkerTrack, ImuRecording, Event, SyncResult; Annotation and Recording are missing), `io/imu_csv.py`, `vision/tracker.py`, `sync/events.py`, `sync/estimate.py` (offset and shift only), `record/webcam.py`, `record/imu_recorder.py`, `gui/app.py` (still one file). Not started: `io/bundle.py`, `vision/pose.py`, `vision/video.py`, `imu/processing.py`, `sync/signals.py`, `analysis/kinematics.py`, the `gui/` split into panels. Tkinter is confined to `gui/`, the camera and Xsens SDK to `record/` (the tracker only reads video files); the queue-and-poll worker pattern is in use.
 
 ```
 lugestart/
@@ -181,7 +181,7 @@ Dates are a proposal: the Sakai deadline is `[CONFIRM]`. Assume an **internal fe
 
 | Phase | Work | Done when (evidence required) |
 |---|---|---|
-| **0. Foundations** (27 to 28 Nov) `[PARTIAL]`: process, plan, submission checklist and tracker docs written; deps pinned and split (`requirements.txt`, `-record`, `-dev`), `.gitattributes` added; the rest open | Commit the working tree; send the lecturer questions (section 11); restructure package per section 4 without changing behaviour; pin deps; CI; sample-data policy; S1 recordings made | tests still green after restructure; S1 data on the Drive; questions sent |
+| **0. Foundations** (27 to 28 Nov) `[PARTIAL]`: process, plan, submission checklist and tracker docs written; deps pinned and split, `.gitattributes`, package restructure done; lecturer questions answered by the team (section 11); S1 recordings, CI, sample data still open | Commit the working tree; send the lecturer questions (section 11); restructure package per section 4 without changing behaviour; pin deps; CI; sample-data policy; S1 recordings made | tests still green after restructure; S1 data on the Drive; questions sent |
 | **1. Reliable base** (28 Nov to 2 Dec) `[TODO]` | New tracker (ROI search, quality flags, speed); IMU processing (gravity removal, pitch, units); sync from max extension (primary) + onset/settle + cross-correlation check + quality + manual override; bundle read/write | S1/S2 takes: sync within one frame of the max-extension landmark on at least 4 of 5; tracker under real-time and at least 95 % found where the marker is fully visible *(proposed)*; GUI shows the quality badge; M1 to M3 evidence logged in the tracker |
 | **2. Analysis tab** `[TODO]` (2 to 5 Dec) | Video panel, player, shared cursor, plots on common timeline, kinematics (speed, acceleration, metres), acceleration overlay validation, annotations, save/load | O1, O3, O4, O5 shown on the sample bundle; save, restart, load gives an identical view |
 | **3. Hardening + recording flow** `[TODO]` (5 to 8 Dec) | Countdown (HOLD STILL, GO, optional shake) and an on-screen reminder to pull back and push in the Measurement tab; S2/S3 recordings; failure-case tests; `/review-drill` | a fresh S2 take records, tracks, syncs and loads end to end; failure messages checked |

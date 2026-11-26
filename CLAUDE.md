@@ -64,18 +64,20 @@ Must-haves are 78 %. How the optionals add up (they exceed 100 %) and whether th
 main.py                 entry point (python main.py)
 lugestart/
   models.py             data contracts: MarkerTrack, ImuRecording, Event, SyncResult
-  video_tracking.py     video -> MarkerTrack
-  imu.py                IMU file -> ImuRecording
-  events.py             find the sync event in each signal
-  sync.py               event times -> time offset
-  gui.py                Tkinter app
+  io/imu_csv.py         IMU file -> ImuRecording
+  vision/tracker.py     video -> MarkerTrack
+  sync/events.py        find the sync event in each signal
+  sync/estimate.py      event times -> time offset, shift the IMU timeline
+  record/webcam.py      camera check and recording (Windows)
+  record/imu_recorder.py  Xsens DOT over Bluetooth, onboard 120 Hz recording and export
+  gui/app.py            Tkinter app (only gui/ imports Tkinter; only record/ touches the camera or the SDK)
 notebooks/              course starter notebooks and our experiments
 data/                   local recordings (git-ignored)
 reference/              lecturers' demo and photo
 docs/                   requirements, architecture, decisions, submission checklist, understanding log
 .claude/commands/       /explain /quiz /status /review-drill
 ```
-Also in the package: `imu_recorder.py` (Xsens DOT over Bluetooth, onboard 120 Hz recording and export). Planned: `storage.py` (O2-O4), `pose.py` (O6).
+Planned (see docs/project-plan.md section 4): `io/bundle.py` (O2-O4), `vision/pose.py` (O6), `imu/processing.py`, `analysis/kinematics.py`.
 
 ## Where things are
 - Requirements and evidence: `docs/requirements-tracker.md`

@@ -30,14 +30,14 @@ from PIL import Image, ImageTk
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
 
-from .events import (find_event_imu, find_event_video,
-                     find_still_event_imu, find_still_event_video)
-from .imu import load_imu
-from .imu_recorder import DEFAULT_IMU_ADDRESS, RECORDING_RATE_HZ, ImuRecorder, ImuRecorderError
-from .models import ImuRecording, MarkerTrack, SyncResult
-from .sync import estimate_offset, shift_imu
-from .video_tracking import (DEFAULT_MARKER_ID, find_marker_centre, make_detector,
-                             preview_camera, record_webcam, track_marker)
+from ..io.imu_csv import load_imu
+from ..models import ImuRecording, MarkerTrack, SyncResult
+from ..record.imu_recorder import DEFAULT_IMU_ADDRESS, RECORDING_RATE_HZ, ImuRecorder, ImuRecorderError
+from ..record.webcam import preview_camera, record_webcam
+from ..sync.estimate import estimate_offset, shift_imu
+from ..sync.events import (find_event_imu, find_event_video,
+                           find_still_event_imu, find_still_event_video)
+from ..vision.tracker import DEFAULT_MARKER_ID, find_marker_centre, make_detector, track_marker
 
 DATA_DIR = "data"
 ADDRESS_FILE = os.path.join(DATA_DIR, "imu_addresses.json")   # per machine, not in git

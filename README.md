@@ -40,7 +40,7 @@ Course starter notebooks: `jupyter lab` and open `notebooks/`.
 ## Project structure
 ```
 main.py            entry point
-lugestart/         tracking, IMU, events, sync, GUI (see docs/architecture.md)
+lugestart/         io/ (IMU csv), vision/ (tracker), sync/ (events, offset), record/ (webcam, Xsens SDK), gui/ (see docs/architecture.md)
 notebooks/         starter notebooks and experiments
 data/              local recordings (git-ignored)
 reference/         lecturers' sync demo and start photo

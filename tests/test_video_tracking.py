@@ -1,9 +1,9 @@
-"""Tests for lugestart.video_tracking on a synthetic video (marker drawn by OpenCV)."""
+"""Tests for lugestart.vision.tracker on a synthetic video (marker drawn by OpenCV)."""
 import cv2
 import numpy as np
 import pytest
 
-from lugestart.video_tracking import ARUCO_DICT, track_marker, times_path
+from lugestart.vision.tracker import ARUCO_DICT, track_marker, times_path
 
 W, H, FPS, N = 640, 480, 30, 40
 
@@ -57,7 +57,7 @@ def _dark_frame_with(marker_gray: np.ndarray) -> np.ndarray:
 def test_marker_must_be_completely_inside_the_frame():
     """Real-life failure of 2026-11-11: the marker on a laptop screen was cut off by the
     bottom edge of the camera image and was never detected (0 of 452 frames)."""
-    from lugestart.video_tracking import find_marker_centre, make_detector
+    from lugestart.vision.tracker import find_marker_centre, make_detector
     dictionary = cv2.aruco.getPredefinedDictionary(ARUCO_DICT)
     marker = cv2.aruco.generateImageMarker(dictionary, 42, 160)
     marker = cv2.copyMakeBorder(marker, 60, 60, 60, 60, cv2.BORDER_CONSTANT, value=255)

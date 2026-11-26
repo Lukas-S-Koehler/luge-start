@@ -16,7 +16,7 @@ import numpy as np
 from scipy.integrate import cumulative_trapezoid
 from scipy.signal import find_peaks, savgol_filter
 
-from .models import Event, ImuRecording, MarkerTrack
+from ..models import Event, ImuRecording, MarkerTrack
 
 SMOOTH_WINDOW_S = 0.3        # Savitzky-Golay window; removes camera jitter
 MIN_VALID_FRACTION = 0.3     # need the marker in at least this share of the frames

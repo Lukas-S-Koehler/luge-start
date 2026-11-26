@@ -1,8 +1,8 @@
-"""Tests for lugestart.imu using tiny synthetic files (no real data in git)."""
+"""Tests for lugestart.io.imu_csv using tiny synthetic files (no real data in git)."""
 import numpy as np
 import pytest
 
-from lugestart.imu import load_imu
+from lugestart.io.imu_csv import load_imu
 
 SDK_LAYOUT = (
     "SampleTimeFine,Acc_X,Acc_Y,Acc_Z,Gyr_X,Gyr_Y,Gyr_Z,Euler_X,Euler_Y,Euler_Z,Status\n"

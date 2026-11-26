@@ -4,9 +4,9 @@ the final push."""
 import numpy as np
 import pytest
 
-from lugestart.events import find_event_imu, find_event_video
+from lugestart.sync.events import find_event_imu, find_event_video
 from lugestart.models import ImuRecording, MarkerTrack
-from lugestart.sync import estimate_offset, shift_imu
+from lugestart.sync.estimate import estimate_offset, shift_imu
 
 KEY_T = [0.0, 1.0, 2.0, 3.0, 4.1, 4.9, 6.2, 8.0]
 KEY_X = [0.18, 0.14, 0.20, 0.12, 0.24, 0.05, 0.78, 0.96]
@@ -83,7 +83,7 @@ def test_shift_changes_only_the_time_axis():
 
 
 def test_still_event_onset_in_video_and_imu():
-    from lugestart.events import find_still_event_imu, find_still_event_video
+    from lugestart.sync.events import find_still_event_imu, find_still_event_video
     fps, rate = 30.0, 120.0
     t = np.arange(0, 6.0, 1 / fps)
     x = np.where(t < 2.0, 300.0, 300.0 + 200.0 * (t - 2.0))        # still 2 s, then moves
