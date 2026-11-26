@@ -18,6 +18,7 @@ import json
 import os
 import queue
 import re
+import shutil
 import threading
 import time
 import tkinter as tk
@@ -558,12 +559,14 @@ class App:
                 short_exposure: bool, exposure: float) -> None:
         """Worker thread: camera live view + IMU connect, 3-2-1, then IMU and webcam record
         together, then export, track, load."""
+        folder_is_new = not os.path.exists(folder)
         os.makedirs(folder, exist_ok=True)
         video_path = os.path.join(folder, f"{name}.mp4")
         imu_path = os.path.join(folder, f"{name}_imu.csv")
         recorder = None
         ready, abort = threading.Event(), threading.Event()
         connect_error: list[Exception] = []
+        failed = False
 
         def connect() -> None:
             try:
@@ -600,11 +603,15 @@ class App:
         except (ImuRecorderError, ValueError) as err:
             self._post(lambda: self._show_live(False))
             self._post_status(f"Recording failed: {err}", error=True)
+            failed = True
             return
         finally:
             ready.set()
             if recorder is not None:
                 recorder.close()
+            # A take without IMU data is useless: do not leave an empty or half-written folder.
+            if failed and folder_is_new and not os.path.exists(imu_path):
+                shutil.rmtree(folder, ignore_errors=True)
         self._post(lambda: self._after_record(imu_path, track, folder))
 
     def _after_record(self, imu_path: str, track: MarkerTrack, folder: str) -> None:
