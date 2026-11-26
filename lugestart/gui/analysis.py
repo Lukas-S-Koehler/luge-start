@@ -24,9 +24,11 @@ from PIL import Image, ImageTk
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
 
+from ..analysis.compare import make_take
 from ..analysis.kinematics import Kinematics, agreement, kinematics
 from ..imu.processing import linear_acc_xz, lowpass, pitch_deg
 from ..models import Annotation
+from .compare import CompareWindow
 from ..vision.video import VideoReader, frame_index_at
 
 VIDEO_WIDTH_PX = 520
@@ -77,6 +79,8 @@ class AnalysisTab:
         axis_box.bind("<<ComboboxSelected>>", lambda _e: self.refresh())
         self.flip_var = tk.BooleanVar(value=False)
         ttk.Checkbutton(top, text="flip IMU sign", variable=self.flip_var, command=self.refresh).pack(side="left", padx=8)
+
+        ttk.Button(top, text="Compare...", command=self.open_compare).pack(side="left", padx=(14, 4))
 
         self.badge = tk.Label(parent, text="Sync: not done", anchor="w", padx=8, pady=2, bg="#e0e0e0", fg="black")
         self.badge.pack(fill="x", pady=(0, 4))
@@ -268,6 +272,16 @@ class AnalysisTab:
             cv2.circle(image, points[-1], 12, (0, 255, 0), 2)
         else:
             cv2.putText(image, "marker lost", (10, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2)
+
+    # ---- compare (O4) -----------------------------------------------------
+
+    def open_compare(self) -> None:
+        app = self.app
+        if app.track is None and app.imu is None:
+            self.info_var.set("Load or open a recording first, then compare it with another bundle.")
+            return
+        take = make_take(app.recording_name or "current", app.track, app.imu, app.sync, self.marker_size_mm)
+        CompareWindow(self.window, take, initial_dir="data")
 
     # ---- markers (O3) -----------------------------------------------------
 

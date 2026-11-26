@@ -14,7 +14,7 @@ Status: `todo` / `wip` / `works on sample` / `works on fresh recording` (FAT-rea
 | O1 | Synchronised video in the measurement tab | 8 % | | partial | `gui/analysis.py`, `vision/video.py` | player with cursor in the Analysis tab; smoke-tested on a synthetic bundle | |
 | O2 | Save button: video and signals in a unique form | 8 % or 6 % `[CONFIRM]` | | todo | new `storage.py` | | |
 | O3 | Markers in the signals, saved with video and signals | 6 % | | done | `gui/analysis.py`, `io/bundle.py` | add/rename/delete at cursor, saved in annotations.json; smoke-tested | |
-| O4 | Analysis tab: save, load, visualise measurements | 8 % | | partial | `gui/analysis.py`, `io/bundle.py` | plots, open/save bundle; compare view missing | |
+| O4 | Analysis tab: save, load, visualise measurements | 8 % | | partial | `gui/analysis.py`, `io/bundle.py` | plots, open/save bundle, compare window (two bundles, aligned on sync landmark) | |
 | O5 | Video player: jump to frame, vertical line in signals | 8 % | | done | `gui/analysis.py` | slider, play, step, click a plot; smoke-tested | |
 | O6 | Pose estimation in the analysis tab | 8 % | | todo | new `pose.py` | | |
 | O7 | Own idea (agree with the lecturers first) | `[CONFIRM]` | | none | | | |

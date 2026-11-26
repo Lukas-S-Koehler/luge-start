@@ -32,7 +32,7 @@ from matplotlib.figure import Figure
 
 from ..io.bundle import is_bundle, load_bundle, save_bundle
 from ..io.imu_csv import load_imu
-from ..imu.processing import pitch_deg
+from ..imu.processing import linear_acc_xz, pitch_deg
 from ..models import Annotation, ImuRecording, MarkerTrack, Recording, SyncResult
 from ..record.imu_recorder import DEFAULT_IMU_ADDRESS, RECORDING_RATE_HZ, ImuRecorder, ImuRecorderError
 from ..record.webcam import preview_camera, record_webcam
@@ -209,10 +209,11 @@ class App:
 
         self.live_label = ttk.Label(self.measurement_tab, anchor="center")   # shown while recording
         self.figure = Figure(figsize=(10, 7.5), tight_layout=True)
-        self.ax_acc = self.figure.add_subplot(4, 1, 1)
-        self.ax_gyr = self.figure.add_subplot(4, 1, 2, sharex=self.ax_acc)
-        self.ax_alpha = self.figure.add_subplot(4, 1, 3, sharex=self.ax_acc)
-        self.ax_marker = self.figure.add_subplot(4, 1, 4, sharex=self.ax_acc)
+        self.ax_acc = self.figure.add_subplot(5, 1, 1)
+        self.ax_gyr = self.figure.add_subplot(5, 1, 2, sharex=self.ax_acc)
+        self.ax_lin = self.figure.add_subplot(5, 1, 3, sharex=self.ax_acc)
+        self.ax_alpha = self.figure.add_subplot(5, 1, 4, sharex=self.ax_acc)
+        self.ax_marker = self.figure.add_subplot(5, 1, 5, sharex=self.ax_acc)
         self.ax_omega = self.ax_alpha.twinx()
         self.canvas = FigureCanvasTkAgg(self.figure, master=self.measurement_tab)
         self.canvas.get_tk_widget().pack(fill="both", expand=True)
@@ -695,8 +696,13 @@ class App:
                                  bg="#f9a825", fg="black")
 
     def _plot_alpha_omega(self, imu: ImuRecording) -> None:
-        """M1: pitch angle alpha and angular rate omega in the x-z plane (rotation about y)."""
+        """M1: x-z acceleration (gravity removed) and angular rate omega; pitch alpha as an extra."""
         alpha = pitch_deg(imu)
+        lin = linear_acc_xz(imu, alpha)
+        self.ax_lin.plot(imu.t_s, lin[:, 0], label="a_x", linewidth=0.9)
+        self.ax_lin.plot(imu.t_s, lin[:, 1], label="a_z", linewidth=0.9)
+        self.ax_lin.legend(loc="upper right", ncol=2, fontsize=8)
+        self.ax_lin.set_ylabel(f"a x-z, no g [{imu.acc_unit}]")
         self.ax_alpha.plot(imu.t_s, alpha, color="#005f73", linewidth=1.0, label="alpha (pitch)")
         self.ax_omega.plot(imu.t_s, imu.gyr[:, 1], color="#ae2012", linewidth=0.8, alpha=0.8,
                            label="omega (gyro y)")
@@ -704,7 +710,7 @@ class App:
         self.ax_omega.set_ylabel(f"omega [{imu.gyr_unit}]", color="#ae2012")
 
     def redraw(self) -> None:
-        for ax in (self.ax_acc, self.ax_gyr, self.ax_alpha, self.ax_omega, self.ax_marker):
+        for ax in (self.ax_acc, self.ax_gyr, self.ax_lin, self.ax_alpha, self.ax_omega, self.ax_marker):
             ax.clear()
         self._update_badge()
 
@@ -727,7 +733,7 @@ class App:
                                 transform=self.ax_marker.transAxes)
 
         if self.sync is not None:
-            for ax in (self.ax_acc, self.ax_gyr, self.ax_alpha, self.ax_marker):
+            for ax in (self.ax_acc, self.ax_gyr, self.ax_lin, self.ax_alpha, self.ax_marker):
                 ax.axvline(self.sync.video_event.t_s, color="#bb3e03", linestyle="--", linewidth=1.2)
 
         self.ax_acc.set_ylabel(f"acceleration [{imu.acc_unit if imu else '?'}]")
