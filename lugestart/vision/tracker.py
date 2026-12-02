@@ -164,13 +164,32 @@ def track_marker(video_path: str, marker_id: int = DEFAULT_MARKER_ID,
                        size_px=np.array(sizes), method=np.array(methods))
 
 
+def _smooth_times(t_s: np.ndarray) -> np.ndarray:
+    """Remove read-loop jitter from the recorded frame times.
+
+    The times are taken when the program received a frame, not when the sensor
+    exposed it: they wobble by a few ms (measured: std 5 ms, first frames 40 ms)
+    around a steady camera clock. A straight line through them is closer to the
+    truth. Only done when the line fits to within 1.5 frame periods; a bigger
+    deviation means dropped frames or a stall, and then the raw times are kept.
+    """
+    if len(t_s) < 10:
+        return t_s
+    n = np.arange(len(t_s))
+    slope, offset = np.polyfit(n, t_s, 1)
+    line = slope * n + offset
+    if np.abs(t_s - line).max() > 1.5 * slope:
+        return t_s
+    return line - line[0]
+
+
 def _frame_times(video_path: str, n_frames: int, fps_file: float) -> tuple[np.ndarray, float]:
     """Seconds since the first frame: from the sidecar file if it fits, else from fps."""
     sidecar = times_path(video_path)
     if os.path.exists(sidecar):
         t_s = np.loadtxt(sidecar, skiprows=1)
         if len(t_s) == n_frames:
-            return t_s - t_s[0], (n_frames - 1) / (t_s[-1] - t_s[0])
+            return _smooth_times(t_s - t_s[0]), (n_frames - 1) / (t_s[-1] - t_s[0])
     if not fps_file or fps_file <= 0:
         raise ValueError(f"{video_path}: no frame times and the video reports no fps.")
     return np.arange(n_frames) / fps_file, float(fps_file)

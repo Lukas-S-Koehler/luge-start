@@ -107,17 +107,30 @@ def record_webcam(video_path: str, duration_s: float, camera_index: int = 0,
             raise ValueError("Recording cancelled.")
 
         t_count = time.perf_counter()
+        frames_counted = 0
         while time.perf_counter() - t_count < countdown_s:
             show("countdown", countdown_s - (time.perf_counter() - t_count))
             ok, frame = cap.read()
             if not ok:
                 raise ValueError(f"Camera {camera_index} stopped delivering images.")
+            frames_counted += 1
+        counted_s = time.perf_counter() - t_count
 
+        # The countdown frame is old (the driver buffers a few); start on a fresh one.
+        ok, frame = cap.read()
+        if not ok:
+            raise ValueError(f"Camera {camera_index} stopped delivering images.")
         height, width = frame.shape[:2]
-        # Provisional fps for the container; the real times go into the sidecar file.
-        fps_guess = cap.get(cv2.CAP_PROP_FPS) or 30.0
+        # fps stored in the mp4 so that other players show it at real speed. Do NOT use
+        # cap.get(CAP_PROP_FPS): the driver echoes the requested 60 even when the camera
+        # delivers 30, which made every video play at 2x. Measure it during the countdown.
+        # The exact times still go into the sidecar file.
+        fps_guess = frames_counted / counted_s if frames_counted >= 10 else 30.0
         writer = cv2.VideoWriter(video_path, cv2.VideoWriter_fourcc(*"mp4v"), fps_guess, (width, height))
+        if not writer.isOpened():
+            raise ValueError(f"Cannot write the video file {video_path}. Is the folder writable?")
         times = []
+        camera_lost = False
         try:
             if on_started:
                 on_started()
@@ -131,11 +144,16 @@ def record_webcam(video_path: str, duration_s: float, camera_index: int = 0,
                     break
                 ok, frame = cap.read()
                 if not ok:
+                    camera_lost = True
                     break
         finally:
             writer.release()
     finally:
         cap.release()
 
+    # A silently shortened video would look like a normal take and break the sync.
+    if camera_lost and times[-1] < 0.9 * duration_s:
+        raise ValueError(f"The camera stopped after {times[-1]:.1f} s of {duration_s} s "
+                         "(cable, USB hub or another program using it?).")
     np.savetxt(times_path(video_path), np.array(times), header="t_s", comments="", fmt="%.6f")
     return (len(times) - 1) / (times[-1] - times[0]) if len(times) > 1 else float("nan")

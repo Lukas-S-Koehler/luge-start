@@ -112,3 +112,15 @@ def test_marker_jumping_out_of_the_roi_is_recovered(tmp_path):
     assert track.found.all()
     assert np.allclose(track.x_px[5:], 520.0, atol=2.0)
     assert not track.method[5].startswith("roi:")                    # fell back to the full frame
+
+
+def test_smooth_times_removes_jitter_but_keeps_stalls():
+    import numpy as np
+    from lugestart.vision.tracker import _smooth_times
+    rng = np.random.default_rng(0)
+    clean = np.arange(100) / 30.0
+    smooth = _smooth_times(clean + rng.normal(0, 0.005, 100))
+    assert np.abs(smooth - clean).max() < 0.005          # jitter gone, line matches the clock
+    stalled = clean.copy()
+    stalled[50:] += 0.3                                   # 300 ms stall: dropped frames
+    assert np.array_equal(_smooth_times(stalled), stalled)

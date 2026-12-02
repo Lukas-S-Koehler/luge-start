@@ -23,7 +23,7 @@ import threading
 import time
 import tkinter as tk
 from typing import Callable
-from tkinter import filedialog, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 
 import cv2
 import numpy as np
@@ -37,6 +37,7 @@ from ..imu.processing import linear_acc_xz, pitch_deg
 from ..models import Annotation, ImuRecording, MarkerTrack, Recording, SyncResult
 from ..record.imu_recorder import DEFAULT_IMU_ADDRESS, RECORDING_RATE_HZ, ImuRecorder, ImuRecorderError
 from ..record.webcam import preview_camera, record_webcam
+from ..sync.marks import AUTO, auto_marks
 from ..sync.estimate import check_sync, estimate_offset, manual_sync, shift_imu
 from ..sync.events import (find_event_imu, find_event_video,
                            find_still_event_imu, find_still_event_video)
@@ -103,6 +104,51 @@ def list_recordings(data_dir: str = DATA_DIR) -> list[tuple[str, str, str]]:
     return [(n, v, i) for _, n, v, i in sorted(found, reverse=True)]
 
 
+def _longest_gap_s(seen: np.ndarray, fps: float) -> float:
+    """Longest run of frames without the marker, in seconds (seen: True where it was found)."""
+    longest = run = 0
+    for found in seen:
+        run = 0 if found else run + 1
+        longest = max(longest, run)
+    return longest / fps
+
+
+def list_bundles(data_dir: str = DATA_DIR) -> list[tuple[str, str]]:
+    """Saved bundles in data/ as (name, folder), newest first (a bundle folder holds meta.json)."""
+    found = []
+    try:
+        names = os.listdir(data_dir)
+    except OSError:
+        return []
+    for name in names:
+        folder = os.path.join(data_dir, name)
+        if os.path.isdir(folder) and is_bundle(folder):
+            found.append((os.path.getmtime(os.path.join(folder, "meta.json")), name, folder))
+    return [(n, f) for _, n, f in sorted(found, reverse=True)]
+
+
+def find_recording_files(folder: str) -> tuple[str, str] | None:
+    """(video, imu csv) of a plain recording folder, or None. Takes <name>.mp4 + <name>_imu.csv,
+    else the only .mp4 and the only .csv in the folder."""
+    try:
+        files = sorted(os.listdir(folder))
+    except OSError:
+        return None
+    name = os.path.basename(os.path.normpath(folder))
+    if f"{name}.mp4" in files and f"{name}_imu.csv" in files:
+        return os.path.join(folder, f"{name}.mp4"), os.path.join(folder, f"{name}_imu.csv")
+    videos = [f for f in files if f.lower().endswith((".mp4", ".avi", ".mov"))]
+    csvs = [f for f in files if f.lower().endswith(".csv") and not f.endswith(".times.csv")]
+    if len(videos) == 1 and len(csvs) == 1:
+        return os.path.join(folder, videos[0]), os.path.join(folder, csvs[0])
+    return None
+
+
+def safe_name(raw: str) -> str:
+    """A name usable as a folder name: letters, digits, _ and - only."""
+    return re.sub(r"[^\w\-]+", "_", raw.strip()).strip("_")
+
+
 class App:
     def __init__(self, window: tk.Tk) -> None:
         self.window = window
@@ -117,13 +163,15 @@ class App:
         self._manual_video_t: float | None = None   # step 1 of a manual sync (click in the marker plot)
         self._manual_on = False
         self._jobs: queue.Queue[Callable[[], None]] = queue.Queue()
-        self._buttons: list[ttk.Button] = []
+        self._buttons: list[tuple[ttk.Button, bool]] = []   # (button, needs video + IMU loaded)
+        self._busy = False
         self._latest_frame: np.ndarray | None = None   # written by the recording thread
         self._live_on = False
         self._live_photo = None                         # keeps the Tk image alive
 
         window.title("Luge Start")
-        window.geometry("1350x850")
+        window.geometry("1350x900")
+        window.minsize(1100, 700)
 
         notebook = ttk.Notebook(window)
         notebook.pack(fill="both", expand=True, padx=10, pady=10)
@@ -139,80 +187,75 @@ class App:
 
     # ---- layout ---------------------------------------------------------
 
-    def _add_button(self, parent, text: str, command) -> None:
+    def _add_button(self, parent, text: str, command, needs_data: bool = False) -> ttk.Button:
+        """needs_data: the button only works with a video and an IMU file loaded, so it stays grey until then."""
         button = ttk.Button(parent, text=text, command=command)
-        button.pack(side="left", padx=4)
-        self._buttons.append(button)
+        button.pack(side="left", padx=3, pady=2)
+        self._buttons.append((button, needs_data))
+        return button
+
+    def _update_buttons(self) -> None:
+        ready = self.imu is not None and self.track is not None
+        for button, needs_data in self._buttons:
+            disabled = self._busy or (needs_data and not ready)
+            button.configure(state="disabled" if disabled else "normal")
 
     def _build_measurement_tab(self) -> None:
-        files = ttk.Frame(self.measurement_tab)
-        files.pack(fill="x", pady=(0, 4))
-        self._add_button(files, "Open previous recording", self.on_open_recording)
-        self._add_button(files, "Load IMU file", self.on_load_imu)
-        self._add_button(files, "Load video", self.on_load_video)
-        self._add_button(files, "Synchronise", self.on_sync)
-        self._add_button(files, "Manual sync", self.on_manual_sync)
-        self._add_button(files, "Open bundle", self.on_open_bundle)
-        self._add_button(files, "Save bundle", self.on_save_bundle)
+        tab = self.measurement_tab
 
-        record = ttk.Frame(self.measurement_tab)
-        record.pack(fill="x", pady=(0, 4))
-        self._add_button(record, "Check camera + marker", self.on_preview)
-        self._add_button(record, "Record IMU + webcam", self.on_record)
-        self.duration_var = tk.StringVar(value="15")
-        self.camera_var = tk.StringVar(value="0")
-        self.imus = load_imus()
-        self.addresses = [a for a, _ in self.imus]
-        self.address_var = tk.StringVar(value=self.imus[0][0])
-        self.imu_name_var = tk.StringVar(value=self.imus[0][1])
-        for label, var, width in (("seconds", self.duration_var, 4),
-                                  ("camera index", self.camera_var, 3)):
-            ttk.Label(record, text=label).pack(side="left", padx=(10, 2))
-            ttk.Entry(record, textvariable=var, width=width).pack(side="left")
-        ttk.Label(record, text="IMU address").pack(side="left", padx=(10, 2))
-        # Editable dropdown: pick an earlier sensor or type a new address.
-        self.address_box = ttk.Combobox(record, textvariable=self.address_var,
-                                        values=self._imu_labels(), width=32)
-        self.address_box.pack(side="left")
-        self.address_box.bind("<<ComboboxSelected>>", self._on_imu_picked)
-        self.address_var.trace_add("write", lambda *_: self._fill_imu_name())
-        ttk.Label(record, text="name").pack(side="left", padx=(10, 2))
-        ttk.Entry(record, textvariable=self.imu_name_var, width=10).pack(side="left")
+        # Group 1: what is open, and getting data in and out.
+        data = ttk.LabelFrame(tab, text="Recording")
+        data.pack(fill="x", pady=(0, 4))
+        row = ttk.Frame(data)
+        row.pack(fill="x", padx=4)
+        self._add_button(row, "Open recording...", self.on_open_recording)
+        self._add_button(row, "Open bundle...", self.on_open_bundle)
+        ttk.Separator(row, orient="vertical").pack(side="left", fill="y", padx=8, pady=3)
+        self._add_button(row, "Load IMU file...", self.on_load_imu)
+        self._add_button(row, "Load video...", self.on_load_video)
+        ttk.Separator(row, orient="vertical").pack(side="left", fill="y", padx=8, pady=3)
+        self._add_button(row, "Save bundle...", self.on_save_bundle, needs_data=True)
+        self.open_var = tk.StringVar(value="")
+        ttk.Label(data, textvariable=self.open_var, anchor="w").pack(fill="x", padx=8, pady=(0, 4))
 
-        naming = ttk.Frame(self.measurement_tab)
-        naming.pack(fill="x", pady=(0, 4))
-        ttk.Label(naming, text="Recording name").pack(side="left", padx=(4, 2))
-        self.name_var = tk.StringVar(value="")
-        ttk.Entry(naming, textvariable=self.name_var, width=24).pack(side="left")
-        ttk.Label(naming, text="(saved to data/<name>/ with video + IMU csv)").pack(side="left", padx=6)
-        self.fast_shutter_var = tk.BooleanVar(value=False)   # off: auto exposure is brighter
-        ttk.Checkbutton(naming, text="short exposure (less blur)",
-                        variable=self.fast_shutter_var).pack(side="left", padx=10)
-        ttk.Label(naming, text="exposure").pack(side="left", padx=(4, 2))
-        self.exposure_var = tk.StringVar(value="-5")
-        ttk.Entry(naming, textvariable=self.exposure_var, width=4).pack(side="left")
-
-        options = ttk.Frame(self.measurement_tab)
-        options.pack(fill="x", pady=(0, 4))
-        ttk.Label(options, text="Sync: IMU acceleration axis").pack(side="left", padx=(4, 2))
+        # Group 2: synchronisation.
+        sync = ttk.LabelFrame(tab, text="Synchronise (shifts the IMU time axis onto the video)")
+        sync.pack(fill="x", pady=(0, 4))
+        row = ttk.Frame(sync)
+        row.pack(fill="x", padx=4, pady=(0, 2))
+        self._add_button(row, "Synchronise", self.on_sync, needs_data=True)
+        self.manual_button = self._add_button(row, "Manual sync", self.on_manual_sync, needs_data=True)
+        ttk.Label(row, text="IMU axis").pack(side="left", padx=(16, 2))
         self.axis_var = tk.StringVar(value="x")
-        ttk.Combobox(options, textvariable=self.axis_var, values=["x", "y", "z"],
+        ttk.Combobox(row, textvariable=self.axis_var, values=["x", "y", "z"],
                      width=3, state="readonly").pack(side="left")
         self.mirror_imu_var = tk.BooleanVar(value=False)
         self.mirror_video_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(options, text="flip IMU sign", variable=self.mirror_imu_var).pack(side="left", padx=10)
-        ttk.Checkbutton(options, text="flip video x", variable=self.mirror_video_var).pack(side="left")
+        ttk.Checkbutton(row, text="flip IMU sign", variable=self.mirror_imu_var).pack(side="left", padx=10)
+        ttk.Checkbutton(row, text="flip video x", variable=self.mirror_video_var).pack(side="left")
+        ttk.Label(row, text="(flips are tried automatically if no event is found)").pack(side="left", padx=10)
 
-        self.status_var = tk.StringVar(value="Load an IMU file and a video, or record both.")
+        # Group 3: recording a new take. Folded away by default, it needs the camera and the sensor.
+        self.record_toggle_var = tk.BooleanVar(value=False)
+        self.record_toggle = ttk.Checkbutton(tab, text="Record a new take (camera + IMU)  \u25be", style="Toolbutton",
+                                             variable=self.record_toggle_var, command=self._toggle_record_panel)
+        self.record_toggle.pack(anchor="w", pady=(0, 4))
+        self.record_panel = ttk.LabelFrame(tab, text="Record a new take")
+        self._build_record_panel(self.record_panel)
+
+        self.status_var = tk.StringVar(value="Open a recording or bundle, or record a new take.")
         self.status_label = ttk.Label(self.measurement_tab, textvariable=self.status_var, wraplength=1000)
         self.status_label.pack(fill="x", pady=(0, 6))
+        self.status_label.bind("<Configure>", self._wrap_status)
 
         self.badge = tk.Label(self.measurement_tab, text="Sync: not done", anchor="w",
                               padx=8, pady=2, bg="#e0e0e0", fg="black")
         self.badge.pack(fill="x", pady=(0, 4))
 
         self.live_label = ttk.Label(self.measurement_tab, anchor="center")   # shown while recording
-        self.figure = Figure(figsize=(10, 7.5), tight_layout=True)
+        self.figure = Figure(figsize=(10, 7.5))
+        # Fixed margins: the top one leaves room for the landmark names, the left one for two-line axis labels.
+        self.figure.subplots_adjust(left=0.08, right=0.93, top=0.89, bottom=0.08, hspace=0.18)
         self.ax_acc = self.figure.add_subplot(5, 1, 1)
         self.ax_gyr = self.figure.add_subplot(5, 1, 2, sharex=self.ax_acc)
         self.ax_lin = self.figure.add_subplot(5, 1, 3, sharex=self.ax_acc)
@@ -222,6 +265,53 @@ class App:
         self.canvas = FigureCanvasTkAgg(self.figure, master=self.measurement_tab)
         self.canvas.get_tk_widget().pack(fill="both", expand=True)
         self.canvas.mpl_connect("button_press_event", self._on_plot_click)
+
+    def _build_record_panel(self, panel: ttk.LabelFrame) -> None:
+        row = ttk.Frame(panel)
+        row.pack(fill="x", padx=4, pady=(2, 0))
+        self._add_button(row, "Check camera + marker", self.on_preview)
+        self._add_button(row, "Record IMU + webcam", self.on_record)
+        self.duration_var = tk.StringVar(value="15")
+        self.camera_var = tk.StringVar(value="0")
+        for label, var, width in (("seconds", self.duration_var, 4), ("camera index", self.camera_var, 3)):
+            ttk.Label(row, text=label).pack(side="left", padx=(12, 2))
+            ttk.Entry(row, textvariable=var, width=width).pack(side="left")
+        self.fast_shutter_var = tk.BooleanVar(value=False)   # off: auto exposure is brighter
+        ttk.Checkbutton(row, text="short exposure (less blur)", variable=self.fast_shutter_var).pack(side="left", padx=(14, 4))
+        ttk.Label(row, text="exposure").pack(side="left", padx=(4, 2))
+        self.exposure_var = tk.StringVar(value="-5")
+        ttk.Entry(row, textvariable=self.exposure_var, width=4).pack(side="left")
+
+        row = ttk.Frame(panel)
+        row.pack(fill="x", padx=4, pady=(2, 4))
+        ttk.Label(row, text="Name of the new take").pack(side="left", padx=(4, 2))
+        self.name_var = tk.StringVar(value="")
+        ttk.Entry(row, textvariable=self.name_var, width=22).pack(side="left")
+        ttk.Label(row, text="(empty = luge_<date>_<time>; saved in data/<name>/)").pack(side="left", padx=(4, 14))
+        self.imus = load_imus()
+        self.addresses = [a for a, _ in self.imus]
+        self.address_var = tk.StringVar(value=self.imus[0][0])
+        self.imu_name_var = tk.StringVar(value=self.imus[0][1])
+        ttk.Label(row, text="IMU").pack(side="left", padx=(0, 2))
+        # Editable dropdown: pick an earlier sensor or type a new address.
+        self.address_box = ttk.Combobox(row, textvariable=self.address_var, values=self._imu_labels(), width=30)
+        self.address_box.pack(side="left")
+        self.address_box.bind("<<ComboboxSelected>>", self._on_imu_picked)
+        self.address_var.trace_add("write", lambda *_: self._fill_imu_name())
+        ttk.Label(row, text="name").pack(side="left", padx=(8, 2))
+        ttk.Entry(row, textvariable=self.imu_name_var, width=10).pack(side="left")
+
+    def _toggle_record_panel(self) -> None:
+        if self.record_toggle_var.get():
+            self.record_panel.pack(fill="x", pady=(0, 4), after=self.record_toggle)
+            self.record_toggle.configure(text="Record a new take (camera + IMU)  \u25b4")
+        else:
+            self.record_panel.pack_forget()
+            self.record_toggle.configure(text="Record a new take (camera + IMU)  \u25be")
+
+    def _wrap_status(self, event) -> None:
+        if abs(int(self.status_label.cget("wraplength")) - (event.width - 10)) > 4:
+            self.status_label.configure(wraplength=max(200, event.width - 10))
 
     # ---- status and worker plumbing -------------------------------------
 
@@ -245,8 +335,8 @@ class App:
         self._post(lambda: self.set_status(text, error))
 
     def _set_busy(self, busy: bool) -> None:
-        for button in self._buttons:
-            button.configure(state="disabled" if busy else "normal")
+        self._busy = busy
+        self._update_buttons()
 
     def _run_in_thread(self, work: Callable[[], None]) -> None:
         self._set_busy(True)
@@ -254,6 +344,9 @@ class App:
         def runner() -> None:
             try:
                 work()
+            except Exception as err:       # last safety net: show it, keep the app usable (rule 9)
+                self._post(lambda: self._show_live(False))
+                self._post_status(f"Unexpected error ({type(err).__name__}): {err}", error=True)
             finally:
                 self._post(lambda: self._set_busy(False))
 
@@ -266,33 +359,65 @@ class App:
             title=title, initialdir=DATA_DIR if os.path.isdir(DATA_DIR) else ".", filetypes=filetypes)
 
     def on_open_recording(self) -> None:
-        """Pick an earlier recording from data/ and load its IMU + video, then synchronise."""
-        recordings = list_recordings()
-        if not recordings:
-            self.set_status(f"No recordings found in {DATA_DIR}/ (expected <name>/<name>.mp4 + <name>_imu.csv).",
-                            error=True)
-            return
+        """Pick an earlier take from data/: a plain recording (video + IMU csv) or a saved bundle."""
+        entries = []   # (mtime, text shown, folder or (video, imu), is_bundle)
+        for name, video, imu in list_recordings():
+            entries.append((os.path.getmtime(imu), f"{name}      recording, tracked when opened", (video, imu), False))
+        for name, folder in list_bundles():
+            entries.append((os.path.getmtime(os.path.join(folder, "meta.json")),
+                            f"{name}      bundle, opens at once", folder, True))
+        entries.sort(key=lambda e: e[0], reverse=True)
+
         dialog = tk.Toplevel(self.window)
-        dialog.title("Open previous recording")
+        dialog.title("Open recording")
         dialog.transient(self.window)
-        dialog.geometry("360x320")
+        dialog.geometry("460x380")
+        ttk.Label(dialog, text=f"Takes found in {DATA_DIR}/ (newest first):").pack(anchor="w", padx=8, pady=(8, 0))
         listbox = tk.Listbox(dialog, exportselection=False)
-        listbox.pack(fill="both", expand=True, padx=8, pady=8)
-        for name, _, _ in recordings:
-            listbox.insert("end", name)
-        listbox.selection_set(0)
+        listbox.pack(fill="both", expand=True, padx=8, pady=6)
+        for _, text, _, _ in entries:
+            listbox.insert("end", text)
+        if entries:
+            listbox.selection_set(0)
+        else:
+            listbox.insert("end", f"(nothing in {DATA_DIR}/ yet, use Browse...)")
 
         def choose(_event=None) -> None:
             selection = listbox.curselection()
-            if not selection:
+            if not entries or not selection:
                 return
-            _, video, imu = recordings[selection[0]]
+            _, _, target, is_bundle_entry = entries[selection[0]]
             dialog.destroy()
-            self._open_recording(video, imu)
+            if is_bundle_entry:
+                self.open_bundle_path(target)
+            else:
+                self._open_recording(*target)
+
+        def browse() -> None:
+            folder = filedialog.askdirectory(parent=dialog, title="Pick a bundle folder or a recording folder",
+                                             initialdir=DATA_DIR if os.path.isdir(DATA_DIR) else ".")
+            if folder:
+                dialog.destroy()
+                self._open_folder(folder)
 
         listbox.bind("<Double-Button-1>", choose)
-        ttk.Button(dialog, text="Open", command=choose).pack(pady=(0, 8))
+        row = ttk.Frame(dialog)
+        row.pack(pady=(0, 8))
+        ttk.Button(row, text="Open", command=choose).pack(side="left", padx=4)
+        ttk.Button(row, text="Browse for another folder...", command=browse).pack(side="left", padx=4)
         dialog.grab_set()
+
+    def _open_folder(self, folder: str) -> None:
+        """A bundle folder, or a plain recording folder (one video + one IMU csv)."""
+        if is_bundle(folder):
+            self.open_bundle_path(folder)
+            return
+        files = find_recording_files(folder)
+        if files is None:
+            self.set_status(f"{folder} is neither a bundle (no meta.json) nor a recording folder "
+                            "(one video and one IMU .csv).", error=True)
+            return
+        self._open_recording(*files)
 
     def _open_recording(self, video_path: str, imu_path: str) -> None:
         self.annotations, self.meta = [], {}
@@ -315,15 +440,27 @@ class App:
     # ---- bundles (save / open one self-describing folder) ----------------
 
     def on_save_bundle(self) -> None:
+        """Save everything of the open recording into one folder in data/ (a "bundle")."""
         if self.imu is None or self.track is None:
-            self.set_status("Nothing to save: load an IMU file and a video first.", error=True)
+            self.set_status("Nothing to save: open a recording, or load an IMU file and a video, first.", error=True)
             return
-        name = self.recording_name or os.path.splitext(os.path.basename(self.track.source))[0]
-        folder = filedialog.asksaveasfilename(
-            title="Save bundle as (a folder with this name is created)",
-            initialdir=DATA_DIR if os.path.isdir(DATA_DIR) else ".", initialfile=name + "_bundle")
-        if not folder:
+        base = self.recording_name or os.path.splitext(os.path.basename(self.track.source))[0]
+        default = base if base.endswith("_bundle") else base + "_bundle"
+        raw = simpledialog.askstring(
+            "Save bundle",
+            "A bundle is one folder with the video, the IMU file, the tracking, the sync result\n"
+            f"and your marks. It is saved in {DATA_DIR}/ and can be opened again with 'Open bundle'.\n\n"
+            "Folder name:", initialvalue=default, parent=self.window)
+        name = safe_name(raw or "")
+        if not name:
             return
+        folder = os.path.join(DATA_DIR, name)
+        if os.path.exists(folder):
+            if not is_bundle(folder):
+                self.set_status(f"Not saved: {folder} exists and is not a bundle. Choose another name.", error=True)
+                return
+            if not messagebox.askyesno("Save bundle", f"{folder} already exists. Replace it?", parent=self.window):
+                return
         meta = dict(self.meta)
         size_mm = self.analysis.marker_size_mm
         if size_mm:
@@ -337,13 +474,14 @@ class App:
         except (ValueError, OSError) as err:
             self.set_status(f"Not saved: {err}", error=True)
             return
-        self.set_status(f"Saved bundle to {folder}")
+        self.set_status(f"Saved bundle {folder}: video, IMU, tracking, "
+                        f"{'sync result, ' if self.sync else ''}{len(self.annotations)} marks.")
 
     def on_open_bundle(self) -> None:
-        folder = filedialog.askdirectory(title="Open bundle folder",
+        folder = filedialog.askdirectory(title="Open a bundle folder (or a recording folder)",
                                          initialdir=DATA_DIR if os.path.isdir(DATA_DIR) else ".")
         if folder:
-            self.open_bundle_path(folder)
+            self._open_folder(folder)
 
     def open_bundle_path(self, folder: str) -> bool:
         """Load a bundle folder and redraw. Returns False and shows a message on failure."""
@@ -370,9 +508,30 @@ class App:
         self.redraw()
         return True
 
+    def _confirm_single_file(self, what: str) -> bool:
+        """Loading one file into an open recording makes a new pairing (the other half stays).
+        Say so, because the old name, sync and marks no longer describe it."""
+        manual = [a for a in self.annotations if a.source != AUTO]
+        loses_marks = what == "video" and manual     # marks sit on the video clock
+        if not self.recording_name and not loses_marks:
+            return True
+        lines = []
+        if self.recording_name:
+            lines.append(f"'{self.recording_name}' is open. Its {what} is replaced and the other file is kept, "
+                         "so this becomes a new pairing (not that recording any more).")
+        if loses_marks:
+            lines.append(f"Your {len(manual)} marks belong to the old video and are removed.")
+        lines.append("The sync is reset. Continue?")
+        if not messagebox.askyesno(f"Load {what}", "\n\n".join(lines), parent=self.window):
+            return False
+        self.recording_name, self.meta = "", {}
+        if what == "video":
+            self.annotations = []
+        return True
+
     def on_load_imu(self) -> None:
         path = self._ask_file("Open IMU CSV", [("CSV files", "*.csv"), ("All files", "*.*")])
-        if path:
+        if path and self._confirm_single_file("IMU file"):
             self.load_imu_path(path)
 
     def load_imu_path(self, path: str) -> bool:
@@ -391,7 +550,7 @@ class App:
 
     def on_load_video(self) -> None:
         path = self._ask_file("Open video", [("Video", "*.mp4 *.avi *.mov"), ("All files", "*.*")])
-        if path:
+        if path and self._confirm_single_file("video"):
             self._run_in_thread(lambda: self._track_video(path))
 
     def _track_video(self, path: str) -> None:
@@ -408,9 +567,13 @@ class App:
     def _set_track(self, track: MarkerTrack) -> None:
         self.track = track
         self._reset_sync()
-        found = int((~np.isnan(track.x_px)).sum())
+        seen = ~np.isnan(track.x_px)
+        found = int(seen.sum())
         message = (f"Video: {os.path.basename(track.source)}, {len(track.t_s)} frames, "
-                   f"{track.fps:.1f} fps, marker found in {found} frames")
+                   f"{track.t_s[-1]:.1f} s at {track.fps:.1f} fps, "
+                   f"marker found in {found} frames ({100 * found / len(seen):.0f} %)")
+        if 0 < found < len(seen):
+            message += f", longest gap {_longest_gap_s(seen, track.fps):.2f} s"
         if found == 0:
             message += ". The marker (ArUco 6x6, ID 42) was never seen."
         self.set_status(message, error=(found == 0))
@@ -589,7 +752,7 @@ class App:
             # The IMU starts when the first video frame has arrived. Sync does not
             # depend on this (it uses the event), it only makes both contain it.
             try:
-                record_webcam(video_path, duration_s, camera_index,
+                fps = record_webcam(video_path, duration_s, camera_index,
                               on_started=lambda: recorder.start(duration_s + IMU_MARGIN_S),
                               on_frame=self._make_live_overlay(duration_s),
                               short_exposure=short_exposure, exposure=exposure,
@@ -616,19 +779,32 @@ class App:
             # A take without IMU data is useless: do not leave an empty or half-written folder.
             if failed and folder_is_new and not os.path.exists(imu_path):
                 shutil.rmtree(folder, ignore_errors=True)
-        self._post(lambda: self._after_record(imu_path, track, folder))
+        self._post(lambda: self._after_record(imu_path, track, folder, fps))
 
-    def _after_record(self, imu_path: str, track: MarkerTrack, folder: str) -> None:
+    def _after_record(self, imu_path: str, track: MarkerTrack, folder: str, fps: float) -> None:
         if self.load_imu_path(imu_path):
             self._set_track(track)
             self.on_sync()
-            self.status_var.set(f"{self.status_var.get()}  Saved in {folder}")
+            note = f"  Camera delivered {fps:.1f} fps."
+            if fps < 25:
+                note += " LOW: more light, untick short exposure, other USB port; the sync gets coarser."
+            self.status_var.set(f"{self.status_var.get()}{note}  Saved in {folder}")
 
     # ---- synchronisation ------------------------------------------------
 
     def _reset_sync(self) -> None:
+        if self._manual_on:
+            self._set_manual(False)
         self.sync = None
         self.imu_shifted = None
+        self.annotations = [a for a in self.annotations if a.source != AUTO]
+
+    def _apply_auto_marks(self) -> None:
+        """Replace the automatic landmarks (movement start, max extension, peak speed) by fresh ones.
+        Marks set by hand are kept."""
+        self.annotations = [a for a in self.annotations if a.source != AUTO]
+        if self.track is not None:
+            self.annotations += auto_marks(self.track, self.sync)
 
     def _quality_text(self) -> str:
         return f"Sync quality: {self.sync.quality.upper()} ({self.sync.note})."
@@ -671,13 +847,14 @@ class App:
                 video_event, imu_event = still
                 self.sync = check_sync(estimate_offset(video_event, imu_event), self.track, self.imu)
                 self.imu_shifted = shift_imu(self.imu, self.sync)
+                self._apply_auto_marks()
                 self.set_status(
                     f"Fallback sync on '{video_event.label}' (no max-extension event: {err}). "
-                    f"IMU shifted by {self.sync.offset_s:+.2f} s. {self._quality_text()}",
-                    error=self.sync.quality == "doubtful")
+                    f"IMU shifted by {self.sync.offset_s:+.2f} s.")
                 self.redraw()
                 return
             self._reset_sync()
+            self._apply_auto_marks()                 # landmarks need no sync
             self.set_status(f"No sync event found (tried both directions): {err}. "
                             "Was the whole start in view and is the marker tracked? "
                             "Check the marker plot.", error=True)
@@ -689,24 +866,26 @@ class App:
             notes.append("IMU sign flipped automatically")
         self.sync = check_sync(estimate_offset(video_event, imu_event), self.track, self.imu)
         self.imu_shifted = shift_imu(self.imu, self.sync)
+        self._apply_auto_marks()
         self.set_status(
             f"Synchronised: event at {video_event.t_s:.2f} s in the video, "
-            f"{imu_event.t_s:.2f} s in the IMU, IMU shifted by {self.sync.offset_s:+.2f} s. "
-            + self._quality_text()
-            + (f" ({'; '.join(notes)})" if notes else ""),
-            error=self.sync.quality == "doubtful",
-        )
+            f"{imu_event.t_s:.2f} s in the IMU, IMU shifted by {self.sync.offset_s:+.2f} s."
+            + (f" ({'; '.join(notes)})" if notes else ""))
         self.redraw()
 
     # ---- manual sync ----------------------------------------------------
+
+    def _set_manual(self, on: bool) -> None:
+        self._manual_on = on
+        self._manual_video_t = None
+        self.manual_button.configure(text="Cancel manual sync" if on else "Manual sync")
 
     def on_manual_sync(self) -> None:
         """Start (or cancel) picking the same landmark in the marker plot and an IMU plot."""
         if self.imu is None or self.track is None:
             self.set_status("Load an IMU file and a video first.", error=True)
             return
-        self._manual_on = not self._manual_on
-        self._manual_video_t = None
+        self._set_manual(not self._manual_on)
         if self._manual_on:
             self.set_status("Manual sync, step 1: click the landmark (e.g. the turning point at "
                             "maximum extension) in the bottom marker plot. Click the button again to cancel.")
@@ -734,9 +913,9 @@ class App:
         imu_t = float(event.xdata) - shown_offset
         self.sync = manual_sync(self._manual_video_t, imu_t, self.track, self.imu)
         self.imu_shifted = shift_imu(self.imu, self.sync)
-        self._manual_on = False
-        self._manual_video_t = None
-        self.set_status(f"Manual sync: IMU shifted by {self.sync.offset_s:+.2f} s. {self._quality_text()}")
+        self._set_manual(False)
+        self._apply_auto_marks()
+        self.set_status(f"Manual sync: IMU shifted by {self.sync.offset_s:+.2f} s.")
         self.redraw()
 
     # ---- plotting -------------------------------------------------------
@@ -761,16 +940,63 @@ class App:
         self.ax_lin.plot(imu.t_s, lin[:, 0], label="a_x", linewidth=0.9)
         self.ax_lin.plot(imu.t_s, lin[:, 1], label="a_z", linewidth=0.9)
         self.ax_lin.legend(loc="upper right", ncol=2, fontsize=8)
-        self.ax_lin.set_ylabel(f"a x-z, no g [{imu.acc_unit}]")
+        self.ax_lin.set_ylabel(f"a x-z, no g\n[{imu.acc_unit}]", fontsize=9)
         self.ax_alpha.plot(imu.t_s, alpha, color="#005f73", linewidth=1.0, label="alpha (pitch)")
         self.ax_omega.plot(imu.t_s, imu.gyr[:, 1], color="#ae2012", linewidth=0.8, alpha=0.8,
                            label="omega (gyro y)")
-        self.ax_alpha.set_ylabel("alpha [deg]", color="#005f73")
-        self.ax_omega.set_ylabel(f"omega [{imu.gyr_unit}]", color="#ae2012")
+        self.ax_alpha.set_ylabel("alpha\n[deg]", color="#005f73", fontsize=9)
+        self.ax_omega.set_ylabel(f"omega\n[{imu.gyr_unit}]", color="#ae2012", fontsize=9)
+
+    def _update_info(self) -> None:
+        """What is open, and facts about the data that expose a wrong file or a bad take at a glance."""
+        has_data = self.track is not None or self.imu is not None
+        if not has_data:
+            self.open_var.set("Nothing open yet.")
+            return
+        head = f"Open: {self.recording_name}" if self.recording_name else "Open: files loaded one by one"
+        parts = []
+        if self.track is not None:
+            parts.append(f"video {self.track.t_s[-1]:.1f} s, {self.track.fps:.1f} fps, "
+                         f"marker found in {100 * self.track.found.mean():.0f} % of the frames")
+        else:
+            parts.append("no video yet")
+        if self.imu is not None and len(self.imu.t_s) > 1:
+            rate = 1.0 / float(np.median(np.diff(self.imu.t_s)))
+            parts.append(f"IMU {self.imu.t_s[-1]:.1f} s at {rate:.0f} Hz")
+        else:
+            parts.append("no IMU file yet")
+        self.open_var.set(head + "   |   " + "   |   ".join(parts))
+
+    SYNC_LABELS = ("max extension", "sync landmark", "sync event")
+
+    def _draw_marks(self) -> None:
+        """Landmark lines in all plots, names on the top plot (3 staggered rows so close ones stay legible).
+
+        Landmarks are on the video clock: the IMU plots only show them once synchronised."""
+        marks = sorted(self.annotations, key=lambda a: a.t_s)
+        if self.sync is not None and not any(abs(a.t_s - self.sync.video_event.t_s) < 1e-3 for a in marks):
+            marks.append(Annotation(self.sync.video_event.t_s, "sync event", AUTO))
+            marks.sort(key=lambda a: a.t_s)
+        axes = (self.ax_acc, self.ax_gyr, self.ax_lin, self.ax_alpha, self.ax_marker) if self.sync else (self.ax_marker,)
+        for k, a in enumerate(marks):
+            if a.label in self.SYNC_LABELS:
+                colour, style, width = "#bb3e03", "--", 1.5
+            elif a.source == AUTO:
+                colour, style, width = "#6a4c93", ":", 1.3
+            else:
+                colour, style, width = "#0a9396", ":", 1.3
+            for ax in axes:
+                ax.axvline(a.t_s, color=colour, linestyle=style, linewidth=width)
+            top = self.ax_acc if self.sync else self.ax_marker
+            top.annotate(a.label, xy=(a.t_s, 1.0), xycoords=top.get_xaxis_transform(),
+                         xytext=(3, 2 + 12 * (k % 3)), textcoords="offset points", fontsize=8,
+                         color=colour, ha="left", va="bottom", annotation_clip=False)
 
     def redraw(self) -> None:
         for ax in (self.ax_acc, self.ax_gyr, self.ax_lin, self.ax_alpha, self.ax_omega, self.ax_marker):
             ax.clear()
+        self.ax_omega.yaxis.set_label_position("right")   # clear() puts the twin axis back on the left
+        self.ax_omega.yaxis.tick_right()
         self._update_badge()
 
         imu = self.imu_shifted or self.imu          # shifted copy once synchronised
@@ -791,13 +1017,15 @@ class App:
             self.ax_marker.text(0.5, 0.5, "no video data", ha="center", va="center",
                                 transform=self.ax_marker.transAxes)
 
-        if self.sync is not None:
-            for ax in (self.ax_acc, self.ax_gyr, self.ax_lin, self.ax_alpha, self.ax_marker):
-                ax.axvline(self.sync.video_event.t_s, color="#bb3e03", linestyle="--", linewidth=1.2)
-
-        self.ax_acc.set_ylabel(f"acceleration [{imu.acc_unit if imu else '?'}]")
-        self.ax_gyr.set_ylabel(f"angular rate [{imu.gyr_unit if imu else '?'}]")
-        self.ax_marker.set_ylabel("marker [px]")
+        self._draw_marks()
+        self._update_info()
+        self._update_buttons()
+        self.ax_acc.set_ylabel(f"acceleration\n[{imu.acc_unit if imu else '?'}]", fontsize=9)
+        self.ax_gyr.set_ylabel(f"angular rate\n[{imu.gyr_unit if imu else '?'}]", fontsize=9)
+        self.ax_marker.set_ylabel("marker\n[px]", fontsize=9)
+        for ax in (self.ax_acc, self.ax_gyr, self.ax_lin, self.ax_alpha):
+            ax.tick_params(labelbottom=False)         # one time axis at the bottom is enough
+        self.figure.align_ylabels()
         self.ax_marker.set_xlabel("time on the video clock [s]" if self.sync else "time [s]")
         self.canvas.draw_idle()
         self.analysis.refresh()

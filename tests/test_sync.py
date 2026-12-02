@@ -146,3 +146,25 @@ def test_manual_sync_uses_the_clicked_landmark_and_reports_manual():
     assert result.offset_s == pytest.approx(0.7)
     assert result.quality == "manual"
     assert "set by hand" in result.note
+
+
+def test_auto_marks_are_ordered_and_marked_auto():
+    from lugestart.sync.marks import auto_marks
+    from lugestart.sync.estimate import estimate_offset
+    track = _video_track()
+    sync = estimate_offset(find_event_video(track), find_event_imu(_imu(0.0)))
+    marks = auto_marks(track, sync)
+    labels = [m.label for m in marks]
+    assert "max extension" in labels and "peak speed" in labels
+    assert all(m.source == "auto" for m in marks)
+    assert [m.t_s for m in marks] == sorted(m.t_s for m in marks)
+    ext = next(m for m in marks if m.label == "max extension")
+    assert ext.t_s == pytest.approx(EVENT_T_S, abs=0.15)
+    assert next(m for m in marks if m.label == "peak speed").t_s > ext.t_s   # the push comes after
+
+
+def test_auto_marks_without_track_data_do_not_invent():
+    from lugestart.sync.marks import auto_marks
+    t = np.arange(0, 3, 1 / 30)
+    flat = MarkerTrack(t_s=t, x_px=np.full_like(t, np.nan), y_px=np.full_like(t, np.nan), fps=30.0, source="x")
+    assert auto_marks(flat, None) == []

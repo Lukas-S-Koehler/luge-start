@@ -65,13 +65,13 @@ class AnalysisTab:
         top.pack(fill="x", pady=(0, 4))
         ttk.Button(top, text="Open bundle", command=self.app.on_open_bundle).pack(side="left", padx=4)
         ttk.Button(top, text="Save bundle", command=self.app.on_save_bundle).pack(side="left", padx=4)
-        ttk.Label(top, text="marker side [mm]").pack(side="left", padx=(14, 2))
+        ttk.Label(top, text="marker size [mm]").pack(side="left", padx=(14, 2))
         self.size_var = tk.StringVar(value="")
         size_entry = ttk.Entry(top, textvariable=self.size_var, width=6)
         size_entry.pack(side="left")
         size_entry.bind("<Return>", lambda _e: self.refresh())
         size_entry.bind("<FocusOut>", lambda _e: self.refresh())
-        ttk.Label(top, text="(gives metres)").pack(side="left", padx=4)
+        ttk.Label(top, text="(printed side of the black square; gives m, m/s, m/s² instead of px)").pack(side="left", padx=4)
         ttk.Label(top, text="check axis").pack(side="left", padx=(14, 2))
         self.axis_var = tk.StringVar(value="x")
         axis_box = ttk.Combobox(top, textvariable=self.axis_var, values=["x", "y", "z"], width=3, state="readonly")
@@ -390,6 +390,8 @@ class AnalysisTab:
 
         for ax in (self.ax_pos, self.ax_speed, self.ax_acc, self.ax_alpha, self.ax_omega, self.ax_val):
             ax.clear()
+        self.ax_omega.yaxis.set_label_position("right")   # clear() puts the twin axis back on the left
+        self.ax_omega.yaxis.tick_right()
         track, imu, kin = self.app.track, self.app.imu_shifted or self.app.imu, self.kin
 
         if kin is not None and track is not None:
