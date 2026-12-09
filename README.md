@@ -5,7 +5,7 @@ Course project for **Device Development in Top-Class Sports** (MCI, WS2026). We 
 Context for humans and for Claude Code: start with [`CLAUDE.md`](CLAUDE.md).
 
 ## Quick Start (no sensor, no camera needed)
-Needs **Python 3.10** with Tkinter (python.org installers include it). Tested on Windows 11.
+Needs **Python 3.10** with Tkinter (python.org installers include it). Tested on Windows 11 and macOS.
 
 **Windows:** double-click `run.bat` (or run it in a terminal). On first run it creates `.venv`, installs `requirements.txt` and opens the app on the example recording in `samples/synthetic_start`.
 
@@ -22,9 +22,28 @@ python main.py samples/synthetic_start
 ```
 (Linux/macOS: `python3 -m venv .venv && . .venv/bin/activate`, the rest is the same.) Without the folder argument the app opens empty; use **Open bundle** in the Measurement tab and pick `samples/synthetic_start`.
 
-**What you see:** the Measurement tab shows the IMU (acceleration, angular rate, x-z acceleration, pitch) and the tracked marker position on one time axis, with the sync badge (green GOOD, offset -0.40 s). The Analysis tab has the video player: slider, play/pause, step by frame, a cursor in every plot, markers (add, rename, delete), "Compare..." and Save/Open bundle.
+**Real example data:** a real start recorded with the official set-up is in the Sakai submission zip (`official_15`, not in git because it shows people). Copy the folder next to `main.py` and run `python main.py official_15` (it is a saved bundle: video, IMU, tracking, sync and marks), or use **Open recording...** on a raw recording folder (`<name>.mp4`, `<name>.mp4.times.csv`, `<name>_imu.csv`).
 
-The example is **synthetic** (a marker moving like a start, an IMU file derived from the same motion, IMU clock 0.40 s ahead of the video). It contains no people. Rebuild it with `python tools/make_sample.py`. Real recordings stay out of git (they show people); see `data/README.md`.
+The synthetic example contains no people (a marker moving like a start, an IMU file derived from the same motion, IMU clock 0.40 s ahead of the video). Rebuild it with `python tools/make_sample.py`.
+
+## Using the app (2 minutes)
+1. **Measurement tab, Open recording...** (or **Open bundle...**): the marker is tracked in every frame (ArUco marker 42, OpenCV). The info line shows video length, fps, the share of frames with the marker and the IMU rate.
+2. **Synchronise**: the IMU time axis is shifted onto the video clock. The green badge shows the offset and the method. **Manual sync** (click the same moment in the marker and the IMU plot) is the fallback.
+3. The three plots, on one time axis after the sync:
+   - **a x-z** (M1): sled acceleration forward (x) and up (z), gravity removed. Pale = raw (wheel vibration), bold = 3 Hz low-pass.
+   - **alpha / omega** (M1): pitch angle of the sled and pitch rate (pale raw, bold trend).
+   - **marker x, y** (M2) in pixels; grey bands = marker lost (motion blur in the fast push).
+   - Vertical lines: automatic landmarks (movement start, **max extension** = furthest point back before the push, peak speed).
+4. **Synchronised video** (O1), left of the plots: play, step, slider; the orange line in every plot is the frame shown; click a plot to jump the video there.
+5. **Analysis tab** (O3-O5): full video player synchronised with the plots (slider, play, step, click a plot to jump; a vertical line shows the current frame), position and speed of the sled, markers (add at cursor, rename, delete; saved with the data), **Save bundle** / **Open bundle** (one folder with video, IMU, tracking, sync and marks), **Compare...** two starts aligned on the max-extension landmark. "Advanced" has the marker size (gives metres instead of pixels) and extra plots (sync check).
+
+## How the synchronisation works
+IMU and camera have separate clocks, so one time offset is unknown. The marker x gives the sled acceleration in the video (x differentiated twice); the IMU measures the same acceleration along its forward axis. Both are low-passed at 2 Hz (the rocking is about 0.3-1 Hz, wheel vibration is far above), and the time shift with the highest correlation wins. It is a pure time shift: the signals are not changed. The rocking phase before the push is enough, so the sync works although the marker is lost in the fast push. The IMU forward axis is found automatically (on the official set-up the sensor's -y points forward); the IMU is then shown in the sled frame. Result on 10 official takes: all GOOD, correlation 0.95-1.00, offsets -0.03 to -0.13 s. If the correlation is doubtful, the app falls back to the event method (max extension in both signals) and finally to manual sync. Details and evidence: [`docs/decisions.md`](docs/decisions.md).
+
+## Known limits
+- The marker is lost by motion blur in the fastest part of the push; speed inside a grey band is interpolated. A camera with shorter exposure or higher frame rate would close the gap.
+- Units are pixels unless the printed marker size is entered (valid for motion parallel to the image plane).
+- Pose estimation (O6) is not implemented.
 
 **Recording with an Xsens DOT and a webcam (optional, Windows only):** install the Movella DOT PC SDK wheel into the venv, see `requirements-record.txt`. The wheel exists only for Python 3.7 to 3.10 and needs `numpy<2`, which `requirements.txt` already pins.
 
@@ -42,7 +61,7 @@ samples/           committed synthetic example bundle (tools/make_sample.py buil
 lugestart/         io/ (IMU csv), vision/ (tracker), sync/ (events, offset), record/ (webcam, Xsens SDK), gui/ (see docs/architecture.md)
 notebooks/         starter notebooks and experiments
 data/              local recordings (git-ignored)
-reference/         lecturers' sync demo and start photo
+reference/         lecturers' sync demo
 docs/              requirements, architecture, decisions, submission checklist, logs
 ```
 
@@ -50,7 +69,7 @@ docs/              requirements, architecture, decisions, submission checklist, 
 See [`docs/requirements-tracker.md`](docs/requirements-tracker.md) and [`docs/mvp-plan.md`](docs/mvp-plan.md).
 
 ## Team
-`[CONFIRM]` names and who owns which module (also in `docs/requirements-tracker.md`).
+Lukas Köhler, Samuel Marxer (MCI Innsbruck, WS2026). Lecturers and client: Bernhard Hollaus, Martin Nocker.
 
 ## Third-party code and sources
 See [`docs/references.md`](docs/references.md). Course starter: notebooks and sync demo from the lecturers' `mci-luge-start` repository.

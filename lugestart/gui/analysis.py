@@ -26,6 +26,7 @@ from matplotlib.figure import Figure
 
 from ..analysis.compare import make_take
 from ..analysis.kinematics import Kinematics, agreement, kinematics
+from .plotting import raw_and_trend, shade_lost
 from ..imu.processing import linear_acc_xz, lowpass, pitch_deg
 from ..models import Annotation
 from .compare import CompareWindow
@@ -362,8 +363,9 @@ class AnalysisTab:
 
     def _pitch(self, imu) -> np.ndarray:
         """Pitch angle, cached per IMU object (the complementary filter is a Python loop)."""
-        if self._pitch_cache is None or self._pitch_cache[0] != id(imu):
-            self._pitch_cache = (id(imu), pitch_deg(imu))
+        # Keep the object itself, not id(imu): a freed object's id can be reused by the next one.
+        if self._pitch_cache is None or self._pitch_cache[0] is not imu:
+            self._pitch_cache = (imu, pitch_deg(imu))
         return self._pitch_cache[1]
 
     def _imu_axis_acc(self, imu, axis: str) -> np.ndarray:
@@ -434,7 +436,9 @@ class AnalysisTab:
             self.ax_pos.plot(track.t_s, track.x_px * (kin.m_per_px or 1.0), ".", markersize=2, color="#9db4c0")
             self.ax_pos.plot(kin.t_s, kin.x, label="x", linewidth=1.1)
             self.ax_pos.plot(kin.t_s, kin.y, label="y (down)", linewidth=1.1)
-            self.ax_pos.legend(loc="upper right", ncol=2, fontsize=8)
+            shade_lost(self.ax_pos, track)
+            shade_lost(self.ax_speed, track, label=False)
+            self.ax_pos.legend(loc="upper right", ncol=3, fontsize=8)
             self.ax_pos.set_ylabel(f"marker [{u}]")
             self.ax_speed.plot(kin.t_s, kin.speed, color="#005f73", linewidth=1.1)
             self.ax_speed.set_ylabel(f"speed [{u}/s]")
@@ -450,7 +454,7 @@ class AnalysisTab:
                 self.ax_acc.legend(loc="upper right", ncol=2, fontsize=8)
                 self.ax_acc.set_ylabel("lin. acc x-z\n[m/s^2]")
             self.ax_alpha.plot(imu.t_s, self._pitch(imu), color="#005f73", linewidth=1.0)
-            self.ax_omega.plot(imu.t_s, imu.gyr[:, 1], color="#ae2012", linewidth=0.8, alpha=0.8)
+            raw_and_trend(self.ax_omega, imu.t_s, imu.gyr[:, 1], "#ae2012", "omega", fit_trend=True)
             self.ax_alpha.set_ylabel("alpha [deg]", color="#005f73")
             self.ax_omega.set_ylabel(f"omega [{imu.gyr_unit}]", color="#ae2012")
         else:

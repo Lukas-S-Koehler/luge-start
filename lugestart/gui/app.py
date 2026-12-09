@@ -14,6 +14,8 @@ a widget: it puts a function into a queue and the Tk thread runs it (poll).
 """
 from __future__ import annotations
 
+import dataclasses
+
 import json
 import os
 import queue
@@ -33,15 +35,18 @@ from matplotlib.figure import Figure
 
 from ..io.bundle import is_bundle, load_bundle, save_bundle
 from ..io.imu_csv import load_imu
-from ..imu.processing import linear_acc_xz, pitch_deg
+from ..imu.processing import linear_acc_xz, pitch_deg, sled_rotation, to_sled_frame
 from ..models import Annotation, ImuRecording, MarkerTrack, Recording, SyncResult
 from ..record.imu_recorder import DEFAULT_IMU_ADDRESS, RECORDING_RATE_HZ, ImuRecorder, ImuRecorderError
 from ..record.webcam import preview_camera, record_webcam
 from ..sync.marks import AUTO, auto_marks
 from ..sync.estimate import check_sync, estimate_offset, manual_sync, shift_imu
+from ..sync.xcorr import xcorr_sync
 from ..sync.events import (find_event_imu, find_event_video,
                            find_still_event_imu, find_still_event_video)
 from .analysis import AnalysisTab
+from .plotting import raw_and_trend, shade_lost
+from .video_panel import VideoPanel
 from ..vision.tracker import DEFAULT_MARKER_ID, find_marker_centre, make_detector, track_marker
 
 DATA_DIR = "data"
@@ -153,6 +158,7 @@ class App:
     def __init__(self, window: tk.Tk) -> None:
         self.window = window
         self.imu: ImuRecording | None = None
+        self.imu_to_sled = np.eye(3)            # raw sensor axes -> sled axes (x forward), see imu.processing
         self.track: MarkerTrack | None = None
         self.sync: SyncResult | None = None
         self.imu_shifted: ImuRecording | None = None
@@ -233,14 +239,14 @@ class App:
         row = ttk.Frame(self.advanced_panel)
         row.pack(fill="x", padx=4, pady=(0, 4))
         ttk.Label(row, text="Sync: IMU axis").pack(side="left", padx=(4, 2))
-        self.axis_var = tk.StringVar(value="x")
-        ttk.Combobox(row, textvariable=self.axis_var, values=["x", "y", "z"],
+        self.axis_var = tk.StringVar(value="auto")
+        ttk.Combobox(row, textvariable=self.axis_var, values=["auto", "x", "y", "z"],
                      width=3, state="readonly").pack(side="left")
         self.mirror_imu_var = tk.BooleanVar(value=False)
         self.mirror_video_var = tk.BooleanVar(value=False)
         ttk.Checkbutton(row, text="flip IMU sign", variable=self.mirror_imu_var).pack(side="left", padx=10)
         ttk.Checkbutton(row, text="flip video x", variable=self.mirror_video_var).pack(side="left")
-        ttk.Label(row, text="(flips are tried automatically if no event is found)").pack(side="left", padx=10)
+        ttk.Label(row, text="(auto: x and y, both signs, are tried; IMU sign applies to a fixed axis)").pack(side="left", padx=10)
 
         # Group 3: recording a new take. Folded away by default, it needs the camera and the sensor.
         self.record_toggle_var = tk.BooleanVar(value=False)
@@ -260,10 +266,16 @@ class App:
         self.badge.pack(fill="x", pady=(0, 4))
 
         self.live_label = ttk.Label(self.measurement_tab, anchor="center")   # shown while recording
+        # Plots on the right, the synchronised video (O1) on the left.
+        self.body = ttk.Frame(self.measurement_tab)
+        self.body.pack(fill="both", expand=True)
+        self.video_panel = VideoPanel(self.body, self.window, lambda: self.track, self._on_video_cursor)
+        self.video_panel.frame.pack(side="left", fill="y", padx=(0, 6))
+        self._cursor_lines: list = []
         self.figure = Figure(figsize=(10, 7.5))
         self._build_axes()
-        self.canvas = FigureCanvasTkAgg(self.figure, master=self.measurement_tab)
-        self.canvas.get_tk_widget().pack(fill="both", expand=True)
+        self.canvas = FigureCanvasTkAgg(self.figure, master=self.body)
+        self.canvas.get_tk_widget().pack(side="left", fill="both", expand=True)
         self.canvas.mpl_connect("button_press_event", self._on_plot_click)
 
     def _build_record_panel(self, panel: ttk.LabelFrame) -> None:
@@ -503,7 +515,8 @@ class App:
         else:
             meta.pop("marker_size_mm", None)
         rec = Recording(name=name, video_path=self.track.source, imu_path=self.imu_path,
-                        imu=self.imu, track=self.track, sync=self.sync, annotations=self.annotations, meta=meta)
+                        imu=self.imu, track=self.track, annotations=self.annotations, meta=meta,
+                        sync=dataclasses.replace(self.sync, imu_to_sled=self.imu_to_sled.tolist()) if self.sync else None)
         try:
             save_bundle(rec, folder)
         except (ValueError, OSError) as err:
@@ -530,6 +543,7 @@ class App:
             self.set_status(f"Bundle not opened: {err}", error=True)
             return False
         self.imu, self.imu_path, self.track = rec.imu, rec.imu_path, rec.track
+        self.imu_to_sled = np.array(rec.sync.imu_to_sled) if rec.sync and rec.sync.imu_to_sled else np.eye(3)
         self.annotations, self.recording_name = rec.annotations, rec.name
         self.sync, self.meta = rec.sync, rec.meta
         self.analysis.set_marker_size(rec.meta.get("marker_size_mm"))
@@ -577,6 +591,7 @@ class App:
             self.set_status(f"IMU file not loaded: {err}", error=True)
             return False
         self.imu = imu
+        self.imu_to_sled = np.eye(3)
         self.imu_path = path
         self._reset_sync()
         self.set_status(f"IMU: {os.path.basename(path)}, {len(imu.t_s)} samples, {imu.t_s[-1]:.1f} s")
@@ -696,7 +711,7 @@ class App:
         self._latest_frame = None
         self._live_on = show
         if show:
-            self.live_label.pack(before=self.canvas.get_tk_widget(), pady=(0, 4))
+            self.live_label.pack(before=self.body, pady=(0, 4))
             self._update_live()
         else:
             self.live_label.pack_forget()
@@ -855,6 +870,11 @@ class App:
             except ValueError:
                 raise first
 
+    def _event_axis(self) -> str:
+        """Axis for the event method. In the sled frame x is forward, so "auto" means x."""
+        axis = self.axis_var.get()
+        return "x" if axis == "auto" else axis
+
     def _still_events(self):
         """Movement start (else stop) seen in both signals, or None. Needs no full start."""
         for edge in ("onset", "settle"):
@@ -869,12 +889,36 @@ class App:
         if self.imu is None or self.track is None:
             self.set_status("Load an IMU file and a video first.", error=True)
             return
-        notes = []
+        # 1st choice: correlate sled acceleration in video and IMU (sync/xcorr.py). It needs no
+        # final push in view (the marker leaves the frame there), which the event methods below do.
+        try:
+            xsync = xcorr_sync(self.track, self.imu, axis=self.axis_var.get(),
+                               sign=-1 if self.mirror_imu_var.get() else 1)
+        except ValueError as err:
+            xsync, xcorr_note = None, f"acceleration correlation failed: {err}"
+        else:
+            xcorr_note = f"acceleration correlation {xsync.quality}: {xsync.note}"
+        if xsync is not None and xsync.quality == "good":
+            if xsync.imu_forward[-1] in "xy" and xsync.imu_forward != "+x":
+                # Turn the IMU into the sled frame (forward = x), so M1 shows the right plane.
+                rotation = sled_rotation(xsync.imu_forward)
+                self.imu = to_sled_frame(self.imu, rotation)
+                self.imu_to_sled = rotation @ self.imu_to_sled
+            self.sync = dataclasses.replace(xsync, imu_to_sled=self.imu_to_sled.tolist())
+            self.imu_shifted = shift_imu(self.imu, self.sync)
+            self._apply_auto_marks()
+            self.set_status(f"Synchronised by acceleration correlation: IMU shifted by "
+                            f"{self.sync.offset_s:+.3f} s ({self.sync.note}). "
+                            f"IMU shown in the sled frame (sensor {xsync.imu_forward} = forward).")
+            self.redraw()
+            return
+        # 2nd choice: the lecturers' event method (max extension), then still phases.
+        notes = [xcorr_note]
         try:
             video_event, flipped_video = self._try_both(
                 lambda m: find_event_video(self.track, mirror_x=m), self.mirror_video_var.get())
             imu_event, flipped_imu = self._try_both(
-                lambda m: find_event_imu(self.imu, axis=self.axis_var.get(), mirror=m),
+                lambda m: find_event_imu(self.imu, axis=self._event_axis(), mirror=m),
                 self.mirror_imu_var.get())
         except ValueError as err:
             still = self._still_events()      # fallback: movement start / stop
@@ -927,7 +971,16 @@ class App:
         else:
             self.set_status("Manual sync cancelled.")
 
+    def _on_video_cursor(self, t_s: float) -> None:
+        """The video panel moved: move the cursor line in every plot."""
+        for line in self._cursor_lines:
+            line.set_xdata([t_s, t_s])
+        self.canvas.draw_idle()
+
     def _on_plot_click(self, event) -> None:
+        if not self._manual_on and event.inaxes is not None and event.xdata is not None:
+            self.video_panel.set_cursor(float(event.xdata))       # jump the video there (O1)
+            return
         if not self._manual_on or event.inaxes is None or event.xdata is None:
             return
         if self._manual_video_t is None:
@@ -972,13 +1025,13 @@ class App:
         """M1: x-z acceleration (gravity removed) and angular rate omega; pitch alpha as an extra."""
         alpha = pitch_deg(imu)
         lin = linear_acc_xz(imu, alpha)
-        self.ax_lin.plot(imu.t_s, lin[:, 0], label="a_x", linewidth=0.9)
-        self.ax_lin.plot(imu.t_s, lin[:, 1], label="a_z", linewidth=0.9)
-        self.ax_lin.legend(loc="upper right", ncol=2, fontsize=8)
+        raw_and_trend(self.ax_lin, imu.t_s, lin[:, 0], "#1f77b4", "a_x (forward)")
+        raw_and_trend(self.ax_lin, imu.t_s, lin[:, 1], "#ff7f0e", "a_z (up)")
+        self.ax_lin.legend(loc="upper right", ncol=2, fontsize=8, title="pale: raw, bold: 3 Hz low-pass",
+                           title_fontsize=7)
         self.ax_lin.set_ylabel(f"a x-z, no g\n[{imu.acc_unit}]", fontsize=9)
         self.ax_alpha.plot(imu.t_s, alpha, color="#005f73", linewidth=1.0, label="alpha (pitch)")
-        self.ax_omega.plot(imu.t_s, imu.gyr[:, 1], color="#ae2012", linewidth=0.8, alpha=0.8,
-                           label="omega (gyro y)")
+        raw_and_trend(self.ax_omega, imu.t_s, imu.gyr[:, 1], "#ae2012", "omega (pitch rate)", fit_trend=True)
         self.ax_alpha.set_ylabel("alpha\n[deg]", color="#005f73", fontsize=9)
         self.ax_omega.set_ylabel(f"omega\n[{imu.gyr_unit}]", color="#ae2012", fontsize=9)
 
@@ -1050,6 +1103,7 @@ class App:
         if self.track is not None:
             self.ax_marker.plot(self.track.t_s, self.track.x_px, label="x", linewidth=0.9)
             self.ax_marker.plot(self.track.t_s, self.track.y_px, label="y", linewidth=0.9)
+            shade_lost(self.ax_marker, self.track)
             self.ax_marker.legend(loc="upper right", ncol=2, fontsize=8)
         else:
             self.ax_marker.text(0.5, 0.5, "no video data", ha="center", va="center",
@@ -1063,6 +1117,10 @@ class App:
             ax.tick_params(labelbottom=False)         # one time axis at the bottom is enough
         self.figure.align_ylabels()
         self.ax_marker.set_xlabel("time on the video clock [s]" if self.sync else "time [s]")
+        self.video_panel.refresh()
+        t = self.video_panel.cursor_s
+        self._cursor_lines = ([ax.axvline(t, color="#ee9b00", linewidth=1.4) for ax in self._imu_axes() + [self.ax_marker]]
+                              if self.track is not None else [])
         self.canvas.draw_idle()
         self.analysis.refresh()
 
