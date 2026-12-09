@@ -1,31 +1,90 @@
-# Submission video: plan and script (draft 2026-12-09)
+# Submission video: detailed plan and script (2026-12-09)
 
-Due on Sakai **Thu 10.12.2026, 23:59** (resubmissions until 20.12.2026, 23:59). Length is not given `[CONFIRM]`; aim for **6-8 minutes**. Graders use it to see what the app does, how the GUI works and which features exist: **every requirement we claim must be visible and named on screen.**
+Due on Sakai **Thu 10.12.2026, 23:59** (resubmissions until 20.12.2026, 23:59). No length is given `[CONFIRM]`; aim for **7-9 minutes**. The graders score each requirement from this video, so **every requirement gets its own moment, named on screen and in words** ("This is requirement M3, synchronisation").
 
-## Set-up (OBS on macOS)
-- Run the app from the `submission` branch: `git checkout submission`, then `./run.sh` (or `.venv/bin/python main.py`).
-- OBS: one *Display Capture* (or *Window Capture* of the app) + microphone. Canvas 1920x1080, 30 fps, MP4. macOS asks for Screen Recording and Microphone permission the first time.
-- Make the app window full screen and use a large font in the terminal. Close notifications (Focus mode).
-- Record each section as its own clip; re-take a clip rather than the whole video. Join them in iMovie or QuickTime (or OBS scene switching).
-- Open and track the takes once *before* recording, so no clip waits on tracking (tracking runs at roughly real time).
-- Takes to use: **official_15** (longest clean rocking phase, 9.8 s) as the main example, **official_22** for Compare.
+## 0. Before recording (30 min)
+1. `git checkout submission && git pull`, start the app with `./run.sh` (or `.venv/bin/python main.py`).
+2. Prepare bundles so nothing waits on tracking during the recording: open `data/official_15` (Open recording...), press Synchronise, **Save bundle** as `official_15`. Same for `official_22` (for Compare). Close the app.
+3. macOS: System Settings > Privacy & Security: allow OBS for Screen Recording and Microphone. Turn on Do Not Disturb. Hide the Dock and desktop icons. Close other windows.
+4. OBS: Settings > Video: base and output 1920x1080, 30 fps. Output: recording format MP4 (or MKV, then File > Remux to MP4), quality "High". Audio: your microphone; record 5 s and listen (no echo, no noise).
+5. OBS scene "App": macOS Screen Capture of the app window only (no notifications). Scene "Talk" (optional): webcam + title slide for intro and outro.
+6. App window: maximise it; matplotlib text must be readable at 1080p. Move the mouse slowly; pause 1-2 s on each result.
+7. Record **one clip per section** below (Start/Stop Recording each time). A mistake costs one clip, not the video. Join the clips in iMovie (or QuickTime: Edit > Add Clip to End). Optional: a title card per section with the requirement IDs.
 
-## Script
-| # | Clip | Shows | Requirement | Say (short) |
-|---|---|---|---|---|
-| 1 | Intro (30 s) | Title slide or the start video playing; team names | - | Task: coaches need the video and IMU of a luge start on one time axis. Set-up: sled with ArUco marker and Xsens DOT, laptop camera from the side. |
-| 2 | Quick Start (30 s) | Terminal: `git clone`, `./run.sh`; app opens on `samples/synthetic_start` | Quick Start | One command installs and opens the example. |
-| 3 | Open a real take (45 s) | Measurement tab, *Open recording...* -> official_15; info line (video 15 s, 30 fps, marker found %) | M2 | Marker tracked frame by frame (ArUco, OpenCV); x and y in pixels. |
-| 4 | IMU signals (45 s) | Acceleration x-z without gravity, alpha (pitch) and omega | M1 | Alpha from a complementary filter (gyro short term, accelerometer long term), omega is the pitch rate. |
-| 5 | Synchronise (90 s) | Press *Synchronise*: status line (offset about -0.08 s, GOOD, sensor -y = forward), sync line in all plots | M3, M4 | Why: IMU and camera have separate clocks. How: the sled acceleration from the video (marker x differentiated twice) and from the IMU have the same shape; we low-pass both at 2 Hz and take the time shift with the best correlation. Pure time shift, the shapes are untouched. Evidence: all 10 official takes GOOD, r 0.95-1.00. Fallbacks: event method and *Manual sync* (show it in 10 s). |
-| 6 | Analysis tab (90 s) | Video player synced with the plots; slider, play, step; vertical line moves in every plot; click a plot to jump | O1, O5 | |
-| 7 | Markers (45 s) | Auto landmarks (movement start, sync landmark, peak speed); add "1st push", rename, delete | O3 | |
-| 8 | Save / load / compare (60 s) | *Save bundle* (one folder: video, IMU, tracking, sync, marks), reopen it; *Compare...* official_15 vs official_22 aligned on the sync landmark | O2, O4 | |
-| 9 | Limits and next steps (45 s) | The tracking gap in the push (marker plot) | honest limits | Marker lost by motion blur in the fast push: shorter exposure / higher fps camera, or fill the gap with the synced IMU. Pose estimation (O6) not done. |
-| 10 | Optional: recording (30 s) | Only from a Windows laptop with the Xsens SDK: *Record a new take* panel | bonus | Recording needs Windows + the Movella SDK; analysis runs anywhere. |
-| 11 | Outro (10 s) | Repo link, README | | |
+## 1. Script
+Times are targets. "Say" is a suggestion: say it in your own words.
 
-## After recording
-- Watch it once end to end at full screen: readable text, audible voice, every requirement named.
-- Sakai upload: the video, the repo link, and a zip of the `submission` branch (`git archive -o luge-start.zip submission`). Optional: one real take (e.g. official_15 as a saved bundle) in the zip as example data, if everyone visible in it agrees.
-- Repo access: the repo is private; add the lecturers as collaborators (GitHub usernames `[CONFIRM]`) or tell them it is in the zip.
+### Clip 1: Intro (0:00-0:40), scene Talk or title slide
+- Show: title "Luge Start: synchronising video and IMU", names, course; then 5 s of the raw start video (official_15 in QuickTime).
+- Say: "A luge start takes a few seconds. Coaches want the video and the IMU on one time axis. Our set-up: an ArUco marker and an Xsens DOT on the sled, a laptop camera from the side. Our Python app tracks the marker, reads the IMU, synchronises both and shows them together."
+
+### Clip 2: Quick Start (0:40-1:20)
+- Show: Terminal, `git clone <repo link>`, `cd luge-start`, `./run.sh`; the app opens on the synthetic example with the green badge.
+- Say: "One command creates the environment, installs pinned packages and opens an example. The README explains it for Windows, macOS and Linux."
+- Tip: record `git clone` into a fresh folder beforehand so the install has already run; show the command and the app opening.
+
+### Clip 3: Measurement tab, open a real take: M2 (1:20-2:20)
+- Click **Open recording...**, choose `official_15` (raw recording; tracking runs, about 15 s; you can cut the waiting).
+- Point at the info line: video 15 s, 30 fps, marker found in 73 % of frames, IMU 17 s at 120 Hz.
+- Point at the bottom plot: marker x and y in pixels. Point at a grey band.
+- Say: "Requirement M2: the camera and marker. Each frame is searched for ArUco marker 42; around the last position first, the whole image after a loss. x and y are in pixels. Grey bands are frames where the marker was lost: in the fastest part of the push the marker is blurred. We show that instead of inventing data."
+
+### Clip 4: IMU, M1 (2:20-3:20)
+- Point at the top plot (a x-z), then alpha/omega.
+- Say: "Requirement M1: the IMU. Top: the sled acceleration forward and up, gravity removed. Pale is raw, bold is low-passed at 3 Hz: the raw signal is full of wheel vibration. Middle: alpha is the pitch angle of the sled and omega the pitch rate. Alpha comes from a complementary filter: the gyroscope for fast changes, the accelerometer for the long-term tilt. We learned that the accelerometer mistakes forward acceleration for tilt, so the filter trusts the gyro over a whole rocking cycle. The sled pitches only about one degree around its mounting tilt; the IMU is mounted so that its minus-y axis points forward, and the app detects that automatically."
+- Optional: open Advanced, tick "show raw IMU axes" for 3 s, untick.
+
+### Clip 5: Synchronise: M3 + M4 (3:20-4:50), the most important clip
+- Click **Synchronise**. Pause on the green badge and the status line (offset about -0.08 s, acceleration correlation, -acc_y, r = 1.00).
+- Point at the dashed line "max extension" in all three plots: the furthest point back before the push.
+- Analysis tab > Advanced > tick "more plots": show the sync check (marker vs IMU acceleration on top of each other). Untick again.
+- Say: "Requirement M3. The camera and the IMU have their own clocks, so there is an unknown time offset. The video gives the sled acceleration when we differentiate marker x twice; the IMU measures the same acceleration. We low-pass both at 2 Hz and search the time shift with the highest correlation. It is a pure time shift: the curves are not changed, only moved. It needs only the rocking phase, so it works although the marker is lost in the push. On all ten official takes the result was good, correlation above 0.95, offsets around minus 0.1 seconds. The dashed line marks maximum extension, the turning point before the push, in both signals. If the correlation is doubtful, the app falls back to an event method and to manual sync."
+- Then 10 s: click **Manual sync**, show the instruction, cancel or click the two landmarks. Say: "Manual sync is the fallback."
+- Say (M4): "Requirement M4: this measurement tab shows all synchronised signals on one time axis, the video clock."
+
+### Clip 6: Analysis tab: O1 + O5 (4:50-6:00)
+- Switch to **Analysis**. Press **Play** for 3-4 s, then drag the slider, then **<** / **>** frame steps, then click in a plot to jump.
+- Say: "Optional O1 and O5: the synchronised video. The red cursor line moves through all plots with the video frame. You can play, step frame by frame, drag, or click a plot to jump to that moment. Here, at maximum extension, the video shows the sled at its furthest point back." (Jump to the max-extension marker in the list.)
+- Note: our video player is in the Analysis tab, next to the plots. Say this clearly, because O1 asks for "a synchronised video in the measurement tab".
+
+### Clip 7: Markers: O3 (6:00-6:40)
+- Show the marker list (movement start, max extension, peak speed: set automatically). Move the cursor to the first push, **Add at cursor**, name it "1st push". **Rename** one, **Delete** one.
+- Say: "Optional O3: markers in the signals. Three landmarks are set automatically, more by hand. They are stored with the data."
+
+### Clip 8: Save, load, compare: O2 + O4 (6:40-7:40)
+- **Save bundle** as `official_15_demo`. Show the folder in Finder: video, IMU file, tracking, sync, marks, meta.
+- **Open bundle** `official_15_demo`: everything comes back, including the markers and the sync.
+- **Compare...** with `official_22`: two starts overlaid, aligned on max extension.
+- Say: "Optional O2: one save button writes video, signals, sync and markers into one folder, one unique form. O4: the analysis tab loads saved measurements and visualises them; Compare overlays two starts aligned on maximum extension, so a coach can compare attempts."
+
+### Clip 9: Limits and next steps (7:40-8:20)
+- Show the grey band in the marker plot again.
+- Say: "Limits: in the fastest part of the push the marker is blurred and lost; the speed in the grey band is interpolated. A camera with a shorter exposure, or filling the gap with the synchronised IMU, would fix that. Positions are in pixels unless the marker size is entered. Pose estimation, O6, is not implemented. All third-party code is referenced in the repo and AI use is documented."
+
+### Clip 10 (optional, Windows): recording a new take (8:20-8:50)
+- Only with a Windows laptop, Python 3.10 and the Movella SDK: open "Record a new take", show the camera preview and the IMU connection.
+- Say: "The app can also record a new take: webcam and Xsens DOT together; analysis runs on any computer."
+
+### Clip 11: Outro (8:50-9:00)
+- Show the GitHub page and README Quick Start. Say the repo link.
+
+## 2. Requirement coverage check (tick while watching the final video)
+| ID | Where in the video | Named aloud? |
+|---|---|---|
+| M1 IMU alpha, omega, x-z | Clip 4 | [ ] |
+| M2 marker x, y | Clip 3 | [ ] |
+| M3 sync | Clip 5 | [ ] |
+| M4 measurement tab, synced signals | Clip 5 | [ ] |
+| O1 synced video | Clip 6 (Analysis tab) | [ ] |
+| O2 save button | Clip 8 | [ ] |
+| O3 markers | Clip 7 | [ ] |
+| O4 analysis tab save/load/visualise | Clip 8 | [ ] |
+| O5 video player + vertical line | Clip 6 | [ ] |
+| O6 pose | Clip 9 (not done, said so) | [ ] |
+| Quick Start | Clip 2 | [ ] |
+
+## 3. Submission
+1. Watch the joined video once at full screen: readable, audible, every row above ticked. Export 1080p MP4 (iMovie: Share > File, 1080p, quality High). If the file is too big for Sakai, use 720p.
+2. Make the repo public (GitHub > Settings > General > Danger Zone > Change visibility). The start photo and the Xsens manual are removed from the `submission` branch, but they are **still in the git history**; see the decision in the project thread before going public.
+3. Zip: `git archive -o luge-start.zip submission`, plus the saved bundle `official_15` as example data (`zip -r luge-start-example-official_15.zip official_15`).
+4. Sakai "Hand in your Project": upload the video and the zip(s), paste the repo link, name the branch (`submission`, or merge it into `main` first so the link opens on the right code).

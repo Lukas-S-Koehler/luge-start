@@ -68,7 +68,7 @@ docs/              requirements, architecture, decisions, submission checklist, 
 See [`docs/requirements-tracker.md`](docs/requirements-tracker.md) and [`docs/mvp-plan.md`](docs/mvp-plan.md).
 
 ## Team
-Lukas Köhler, Samuel Marxer (MCI, Medical, Health and Sports Engineering, WS2026). Lecturers and client: Bernhard Hollaus, Martin Nocker.
+Lukas Köhler, Samuel Marxer (MCI Innsbruck, WS2026). Lecturers and client: Bernhard Hollaus, Martin Nocker.
 
 ## Third-party code and sources
 See [`docs/references.md`](docs/references.md). Course starter: notebooks and sync demo from the lecturers' `mci-luge-start` repository.
