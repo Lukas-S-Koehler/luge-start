@@ -46,6 +46,7 @@ from ..sync.events import (find_event_imu, find_event_video,
                            find_still_event_imu, find_still_event_video)
 from .analysis import AnalysisTab
 from .plotting import raw_and_trend, shade_lost
+from .video_panel import VideoPanel
 from ..vision.tracker import DEFAULT_MARKER_ID, find_marker_centre, make_detector, track_marker
 
 DATA_DIR = "data"
@@ -265,10 +266,16 @@ class App:
         self.badge.pack(fill="x", pady=(0, 4))
 
         self.live_label = ttk.Label(self.measurement_tab, anchor="center")   # shown while recording
+        # Plots on the right, the synchronised video (O1) on the left.
+        self.body = ttk.Frame(self.measurement_tab)
+        self.body.pack(fill="both", expand=True)
+        self.video_panel = VideoPanel(self.body, self.window, lambda: self.track, self._on_video_cursor)
+        self.video_panel.frame.pack(side="left", fill="y", padx=(0, 6))
+        self._cursor_lines: list = []
         self.figure = Figure(figsize=(10, 7.5))
         self._build_axes()
-        self.canvas = FigureCanvasTkAgg(self.figure, master=self.measurement_tab)
-        self.canvas.get_tk_widget().pack(fill="both", expand=True)
+        self.canvas = FigureCanvasTkAgg(self.figure, master=self.body)
+        self.canvas.get_tk_widget().pack(side="left", fill="both", expand=True)
         self.canvas.mpl_connect("button_press_event", self._on_plot_click)
 
     def _build_record_panel(self, panel: ttk.LabelFrame) -> None:
@@ -704,7 +711,7 @@ class App:
         self._latest_frame = None
         self._live_on = show
         if show:
-            self.live_label.pack(before=self.canvas.get_tk_widget(), pady=(0, 4))
+            self.live_label.pack(before=self.body, pady=(0, 4))
             self._update_live()
         else:
             self.live_label.pack_forget()
@@ -964,7 +971,16 @@ class App:
         else:
             self.set_status("Manual sync cancelled.")
 
+    def _on_video_cursor(self, t_s: float) -> None:
+        """The video panel moved: move the cursor line in every plot."""
+        for line in self._cursor_lines:
+            line.set_xdata([t_s, t_s])
+        self.canvas.draw_idle()
+
     def _on_plot_click(self, event) -> None:
+        if not self._manual_on and event.inaxes is not None and event.xdata is not None:
+            self.video_panel.set_cursor(float(event.xdata))       # jump the video there (O1)
+            return
         if not self._manual_on or event.inaxes is None or event.xdata is None:
             return
         if self._manual_video_t is None:
@@ -1101,6 +1117,10 @@ class App:
             ax.tick_params(labelbottom=False)         # one time axis at the bottom is enough
         self.figure.align_ylabels()
         self.ax_marker.set_xlabel("time on the video clock [s]" if self.sync else "time [s]")
+        self.video_panel.refresh()
+        t = self.video_panel.cursor_s
+        self._cursor_lines = ([ax.axvline(t, color="#ee9b00", linewidth=1.4) for ax in self._imu_axes() + [self.ax_marker]]
+                              if self.track is not None else [])
         self.canvas.draw_idle()
         self.analysis.refresh()
 

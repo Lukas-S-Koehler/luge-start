@@ -14,6 +14,8 @@ Due on Sakai **Thu 10.12.2026, 23:59** (resubmissions until 20.12.2026, 23:59). 
 ## 1. Script
 Times are targets. "Say" is a suggestion: say it in your own words.
 
+Key facts to have ready (from the 10 official takes, 2026-12-09): sync offset -0.03 to -0.13 s, correlation 0.95-1.00, all GOOD; IMU at 120 Hz, video 30 fps (sync resolution 10 ms, below one frame of 33 ms); the sled pitches only about +-1 deg; marker found in about 35-73 % of frames because it is lost in the push and after the sled leaves.
+
 ### Clip 1: Intro (0:00-0:40), scene Talk or title slide
 - Show: title "Luge Start: synchronising video and IMU", names, course; then 5 s of the raw start video (official_15 in QuickTime).
 - Say: "A luge start takes a few seconds. Coaches want the video and the IMU on one time axis. Our set-up: an ArUco marker and an Xsens DOT on the sled, a laptop camera from the side. Our Python app tracks the marker, reads the IMU, synchronises both and shows them together."
@@ -42,10 +44,13 @@ Times are targets. "Say" is a suggestion: say it in your own words.
 - Then 10 s: click **Manual sync**, show the instruction, cancel or click the two landmarks. Say: "Manual sync is the fallback."
 - Say (M4): "Requirement M4: this measurement tab shows all synchronised signals on one time axis, the video clock."
 
-### Clip 6: Analysis tab: O1 + O5 (4:50-6:00)
+### Clip 5b: Synchronised video in the Measurement tab: O1 (4:50-5:20)
+- Still in the **Measurement** tab: the video panel on the left. Press **Play** for 3 s, then click in a plot just before max extension: the video jumps there and the orange line moves through all three plots. Step with **<** **>** to the max-extension frame.
+- Say: "Optional O1: the synchronised video is embedded in the measurement tab. The orange line in every plot is the frame you see; clicking a plot jumps the video there. At the dashed max-extension line the sled is at its furthest point back."
+
+### Clip 6: Analysis tab: O5 (5:20-6:00)
 - Switch to **Analysis**. Press **Play** for 3-4 s, then drag the slider, then **<** / **>** frame steps, then click in a plot to jump.
-- Say: "Optional O1 and O5: the synchronised video. The red cursor line moves through all plots with the video frame. You can play, step frame by frame, drag, or click a plot to jump to that moment. Here, at maximum extension, the video shows the sled at its furthest point back." (Jump to the max-extension marker in the list.)
-- Note: our video player is in the Analysis tab, next to the plots. Say this clearly, because O1 asks for "a synchronised video in the measurement tab".
+- Say: "Optional O5: the full video player in the analysis tab. The cursor line moves through all plots with the video frame; play at different speeds, step frame by frame, drag, click a plot or a marker in the list to jump. The ring and trail on the video show the tracked marker." (Click the max-extension marker in the list.)
 
 ### Clip 7: Markers: O3 (6:00-6:40)
 - Show the marker list (movement start, max extension, peak speed: set automatically). Move the cursor to the first push, **Add at cursor**, name it "1st push". **Rename** one, **Delete** one.
@@ -75,7 +80,7 @@ Times are targets. "Say" is a suggestion: say it in your own words.
 | M2 marker x, y | Clip 3 | [ ] |
 | M3 sync | Clip 5 | [ ] |
 | M4 measurement tab, synced signals | Clip 5 | [ ] |
-| O1 synced video | Clip 6 (Analysis tab) | [ ] |
+| O1 synced video in the measurement tab | Clip 5b | [ ] |
 | O2 save button | Clip 8 | [ ] |
 | O3 markers | Clip 7 | [ ] |
 | O4 analysis tab save/load/visualise | Clip 8 | [ ] |
