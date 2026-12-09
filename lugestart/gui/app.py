@@ -187,14 +187,13 @@ class App:
         window.title("Luge Start")
         window.geometry("1350x900")
         window.minsize(1100, 700)
-        # "Fill screen": the window is sized to the whole screen on its own desktop. macOS's own
-        # full screen (green button) moves the app to a separate Space, and Tk shrank the window
-        # when switching back; a screen-sized normal window is not touched by desktop switches.
-        # The app starts that way; the button in the Recording row toggles it.
-        self._filled = False
-        window.bind("<Map>", self._keep_filled)
-        window.bind("<FocusIn>", self._keep_filled)
-        window.after(50, lambda: self.fill_screen(True))
+        # "Keep this size": remembers the window's size and place (on whichever monitor it is)
+        # and puts it back when a desktop switch has shrunk it. Tk on macOS shrank the window
+        # when switching desktops; it cannot tell which monitor is which, so it uses the size
+        # you set by hand (e.g. Option-click the green button on the recording monitor).
+        self._kept_geometry: str | None = None
+        window.bind("<Map>", self._keep_size)
+        window.bind("<FocusIn>", self._keep_size)
 
         notebook = ttk.Notebook(window)
         notebook.pack(fill="both", expand=True, padx=10, pady=10)
@@ -210,25 +209,24 @@ class App:
 
     # ---- full screen ----------------------------------------------------
 
-    def fill_screen(self, on: bool | None = None) -> None:
-        """Size the window to the whole screen (on) or back to the default size (off)."""
-        self._filled = (not self._filled) if on is None else on
-        if self._filled:
-            # macOS: leave room for the menu bar and the window's title bar (about 70 px).
-            margin = 70 if self.window.tk.call("tk", "windowingsystem") == "aqua" else 0
-            self.window.geometry(f"{self.window.winfo_screenwidth()}x{self.window.winfo_screenheight() - margin}+0+0")
+    def toggle_keep_size(self) -> None:
+        """Remember the current window size and place (on) or stop doing so (off)."""
+        if self._kept_geometry is None:
+            self.window.update_idletasks()
+            self._kept_geometry = self.window.wm_geometry()
+            self.keep_button.configure(text="Release size")
+            self.set_status(f"Window size kept ({self._kept_geometry}); it is restored after a desktop switch.")
         else:
-            self.window.geometry("1350x900+40+40")
-        if hasattr(self, "fill_button"):
-            self.fill_button.configure(text="Normal size" if self._filled else "Fill screen")
+            self._kept_geometry = None
+            self.keep_button.configure(text="Keep this size")
 
-    def _keep_filled(self, event) -> None:
-        """Back from another desktop: if the window was shrunk, size it to the screen again."""
-        if event.widget is not self.window or not self._filled:
+    def _keep_size(self, event) -> None:
+        """Back from another desktop: if the window was shrunk or moved, put it back."""
+        if event.widget is not self.window or self._kept_geometry is None:
             return
         def check() -> None:
-            if self._filled and self.window.winfo_width() < self.window.winfo_screenwidth() - 20:
-                self.fill_screen(True)
+            if self._kept_geometry and self.window.wm_geometry() != self._kept_geometry:
+                self.window.wm_geometry(self._kept_geometry)
         self.window.after(200, check)
 
     # ---- layout ---------------------------------------------------------
@@ -261,8 +259,8 @@ class App:
         self._add_button(row, "Synchronise", self.on_sync, needs_data=True)
         self.manual_button = self._add_button(row, "Manual sync", self.on_manual_sync, needs_data=True)
         ttk.Separator(row, orient="vertical").pack(side="left", fill="y", padx=8, pady=3)
-        self.fill_button = ttk.Button(row, text="Normal size", command=self.fill_screen)
-        self.fill_button.pack(side="left", padx=3, pady=2)
+        self.keep_button = ttk.Button(row, text="Keep this size", command=self.toggle_keep_size)
+        self.keep_button.pack(side="left", padx=3, pady=2)
         self.open_var = tk.StringVar(value="")
         ttk.Label(data, textvariable=self.open_var, anchor="w").pack(fill="x", padx=8, pady=(0, 4))
 
