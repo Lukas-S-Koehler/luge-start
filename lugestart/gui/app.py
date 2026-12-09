@@ -187,18 +187,14 @@ class App:
         window.title("Luge Start")
         window.geometry("1350x900")
         window.minsize(1100, 700)
-        # Full screen that survives switching desktops (macOS Spaces): the window keeps the
-        # Tk "-fullscreen" state itself, F11 or Cmd+Shift+F toggles it, Escape leaves it.
-        # When the window comes back after a desktop switch it is put back to full screen.
-        self._want_fullscreen = False
-        for key in ("<F11>", "<Command-Shift-F>", "<Command-Shift-f>", "<Control-Shift-F>", "<Control-Shift-f>"):
-            try:
-                window.bind(key, lambda _e: self.toggle_fullscreen())
-            except tk.TclError:          # Command does not exist outside macOS
-                pass
-        window.bind("<Escape>", lambda _e: self.toggle_fullscreen(False))
-        window.bind("<Map>", self._restore_fullscreen)
-        window.bind("<FocusIn>", self._restore_fullscreen)
+        # "Fill screen": the window is sized to the whole screen on its own desktop. macOS's own
+        # full screen (green button) moves the app to a separate Space, and Tk shrank the window
+        # when switching back; a screen-sized normal window is not touched by desktop switches.
+        # The app starts that way; the button in the Recording row toggles it.
+        self._filled = False
+        window.bind("<Map>", self._keep_filled)
+        window.bind("<FocusIn>", self._keep_filled)
+        window.after(50, lambda: self.fill_screen(True))
 
         notebook = ttk.Notebook(window)
         notebook.pack(fill="both", expand=True, padx=10, pady=10)
@@ -214,14 +210,26 @@ class App:
 
     # ---- full screen ----------------------------------------------------
 
-    def toggle_fullscreen(self, on: bool | None = None) -> None:
-        self._want_fullscreen = (not self._want_fullscreen) if on is None else on
-        self.window.attributes("-fullscreen", self._want_fullscreen)
+    def fill_screen(self, on: bool | None = None) -> None:
+        """Size the window to the whole screen (on) or back to the default size (off)."""
+        self._filled = (not self._filled) if on is None else on
+        if self._filled:
+            # macOS: leave room for the menu bar and the window's title bar (about 70 px).
+            margin = 70 if self.window.tk.call("tk", "windowingsystem") == "aqua" else 0
+            self.window.geometry(f"{self.window.winfo_screenwidth()}x{self.window.winfo_screenheight() - margin}+0+0")
+        else:
+            self.window.geometry("1350x900+40+40")
+        if hasattr(self, "fill_button"):
+            self.fill_button.configure(text="Normal size" if self._filled else "Fill screen")
 
-    def _restore_fullscreen(self, event) -> None:
-        if event.widget is self.window and self._want_fullscreen:
-            # Re-check when it fires: Escape may have been pressed in the meantime.
-            self.window.after(200, lambda: self._want_fullscreen and self.window.attributes("-fullscreen", True))
+    def _keep_filled(self, event) -> None:
+        """Back from another desktop: if the window was shrunk, size it to the screen again."""
+        if event.widget is not self.window or not self._filled:
+            return
+        def check() -> None:
+            if self._filled and self.window.winfo_width() < self.window.winfo_screenwidth() - 20:
+                self.fill_screen(True)
+        self.window.after(200, check)
 
     # ---- layout ---------------------------------------------------------
 
@@ -252,6 +260,9 @@ class App:
         ttk.Separator(row, orient="vertical").pack(side="left", fill="y", padx=8, pady=3)
         self._add_button(row, "Synchronise", self.on_sync, needs_data=True)
         self.manual_button = self._add_button(row, "Manual sync", self.on_manual_sync, needs_data=True)
+        ttk.Separator(row, orient="vertical").pack(side="left", fill="y", padx=8, pady=3)
+        self.fill_button = ttk.Button(row, text="Normal size", command=self.fill_screen)
+        self.fill_button.pack(side="left", padx=3, pady=2)
         self.open_var = tk.StringVar(value="")
         ttk.Label(data, textvariable=self.open_var, anchor="w").pack(fill="x", padx=8, pady=(0, 4))
 
