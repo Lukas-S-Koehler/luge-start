@@ -8,7 +8,7 @@ You are helping a small MCI student team (Lukas koehler, Samuel Marxer) build th
 2. the **complete source code** (Git repo link),
 3. a short **Quick Start** (install, configure, run), ideally with **example video and IMU data**.
 
-They will run our program from our instructions. See `docs/submission-checklist.md`. So:
+They will run our program from our instructions. So:
 - **Functionality is what counts, and it must be visible in the video.** A feature the GUI does not show does not exist for the graders. A plain system that works end to end beats a clever, half-working one.
 - **The offline path must run on a stranger's machine**: open the bundled example recording, synchronise, analyse, with no Xsens sensor, no SDK, no Drive. Live recording (Windows, Python 3.10, Xsens SDK) is a bonus we show in the video.
 - **Every team member must understand every part** (team decision, kept). AI use is allowed, but each person must be able to say what each part does and why.
@@ -43,7 +43,7 @@ Must-haves are 78 %. How the optionals add up (they exceed 100 %) and whether th
 1. **MVP before everything.** Order: (a) get IMU data into Python and plot it, (b) get video data in and track the marker, (c) a window that plots something, (d) combine into one standalone program, (e) sync, (f) optionals one at a time, cheapest first. Do not start an optional while a Must is unreliable.
 2. **Smallest thing that works.** Plain Python: numpy, OpenCV, scipy, matplotlib, tkinter, pandas. Ask before adding a dependency and say why.
 3. **One small step per change.** Write it, run it on real or synthetic data, show the result, then move on. Never rewrite several modules in one go.
-4. **Explain as you build (the understanding rule).** After writing or changing a non-trivial piece, give: what it does in plain words, the data in and out with units, why this approach, what breaks it. Then ask **three oral-style questions** and let the person answer. Record the outcome in `docs/understanding-log.md`. **Only the person ticks "understood", never Claude.** `/explain` and `/quiz` automate this.
+4. **Explain as you build (the understanding rule).** After writing or changing a non-trivial piece, give: what it does in plain words, the data in and out with units, why this approach, what breaks it. Then ask **three oral-style questions** and let the person answer. This is the team's own study routine and is not tracked in the repo. Never claim on anyone's behalf that they understood something. `/explain` and `/quiz` automate this.
 5. **Readable code.** Short functions, domain names, units in names (`t_s`, `x_px`, `acc_ms2`), comments say *why*. No cleverness a team member cannot explain.
 6. **Reference third-party code** in the file and in `docs/references.md` (course requirement). Notebooks in `notebooks/` come from the course starter repo.
 7. **Log AI use** in `docs/ai-use-log.md` (what, which files, who understood it). MCI's AI regulations (Academic Walkthrough) apply and non-compliance is graded negatively; the exact rules for this course are `[CONFIRM]`. Never present AI output as understood when it is not.
@@ -61,34 +61,35 @@ Must-haves are 78 %. How the optionals add up (they exceed 100 %) and whether th
 
 ## Structure
 ```
-main.py                 entry point (python main.py)
+main.py                 entry point (python main.py [bundle name])
 lugestart/
   models.py             data contracts: MarkerTrack, ImuRecording, Event, SyncResult
   io/imu_csv.py         IMU file -> ImuRecording
-  vision/tracker.py     video -> MarkerTrack
-  sync/events.py        find the sync event in each signal
-  sync/estimate.py      event times -> time offset, shift the IMU timeline
+  io/bundle.py          save/load a take (video, signals, sync, annotations) (O2-O4)
+  vision/tracker.py     video -> MarkerTrack (ArUco 42)
+  imu/processing.py     gyro bias, pitch (complementary filter), sled-frame rotation
+  sync/xcorr.py         main sync: acceleration cross-correlation, max-extension landmark
+  sync/events.py, sync/estimate.py  fallback event-based sync
+  analysis/             summary.py (start summary), kinematics.py, compare.py
   record/webcam.py      camera check and recording (Windows)
   record/imu_recorder.py  Xsens DOT over Bluetooth, onboard 120 Hz recording and export
-  gui/app.py            Tkinter app (only gui/ imports Tkinter; only record/ touches the camera or the SDK)
-notebooks/              course starter notebooks and our experiments
+  gui/                  app.py (tabs), video_panel.py (O1/O5), analysis.py (O4), compare.py, plotting.py
+tools/results_report.py all-takes figures for docs/results/
+tests/                  pytest suite
 data/                   local recordings (git-ignored)
-reference/              lecturers' demo and photo
-docs/                   requirements, architecture, decisions, submission checklist, understanding log
-.claude/commands/       /explain /quiz /status /review-drill
+docs/                   requirements tracker, architecture, decisions, results, AI-use log; archive/ holds old planning notes
 ```
-Planned (see docs/project-plan.md section 4): `io/bundle.py` (O2-O4), `vision/pose.py` (O6), `imu/processing.py`, `analysis/kinematics.py`.
 
 ## Where things are
 - Requirements and evidence: `docs/requirements-tracker.md`
 - Architecture and data contracts: `docs/architecture.md`
-- Open design decisions with recommended defaults: `docs/decisions.md`
-- Plan: `docs/project-plan.md`; submission checklist: `docs/submission-checklist.md`; recording-to-sync walkthrough: `docs/process.md`
-- Course info, lecture dates, slide extract: `docs/course-context/`
-- Second device and GitHub: `docs/second-device-setup.md`
+- Design decisions and real-data findings: `docs/decisions.md`
+- Results figures over all takes: `docs/results/` (regenerate with `tools/results_report.py`)
+- Old plans, course extract, set-up notes: `docs/archive/`
 
 ## Status (update at the end of each session)
 - 2026-11-09: repo scaffolded from the course starter plus slide analysis. No code implemented. Team, repo URL, recordings from the 30 Oct data acquisition: `[CONFIRM]`.
 - 2026-11-11: IMU loader (both CSV layouts), SDK recorder over Bluetooth (blau, 120 Hz), webcam recording, ArUco tracking, events, sync and a Tkinter window with record/load/sync are written and tested on synthetic data plus real IMU files. Not yet tested: marker on a real recording, sync on a real start. Quizzes pending; nobody has ticked understood. SDK needs the Python 3.10 venv (numpy<2).
 
 - 2026-11-26: assessment changed to video + code + Quick Start (see above). Audit on 9 real recordings in `data/` (all self-made tests, no real luge data): marker found in 9-85 % of frames, max-extension sync found no event in any, still-phase sync gives inconsistent offsets (seconds apart between onset and settle), 4 of 9 find nothing, tracking is slow (about 1 min per 15 s video). Sync and tracking are therefore **not** submission-ready; M1-M4 are `wip`, not done. Not yet built: video player / embedded video (O1, O5), save (O2), markers (O3), analysis tab (O4), pose (O6), sample data, grader Quick Start. Team goal now: fully flesh out the system (analysis visuals and optionals, Quick Start with sample data, docs cleanup), keep the understanding routine.
+- 2026-12-09: real-data sync rebuilt as acceleration cross-correlation: all 10 official takes GOOD (r 0.947-0.998). Sled-frame rotation saved per take, pitch filter fixed (tau 5 s, gyro bias), max-extension landmark, O1 video panel, start summary in the Analysis tab, results report. M1-M4 and O1-O5 done; O6 (pose) not built. Submission due 10.12.2026 23:59 (resubmit until 20.12). Repo goes public.

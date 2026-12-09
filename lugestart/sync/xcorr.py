@@ -40,6 +40,7 @@ AXES = {"x": 0, "y": 1, "z": 2}
 EXT_SMOOTH_FRAMES = 9    # Savitzky-Golay window (frames) before looking for turning points
 EXT_PROMINENCE = 0.05    # a turning point must stand out by 5 % of the x range
 EXT_EDGE_FRAMES = 3      # turning points this close to a tracking gap are not trusted
+PUSH_WINDOW_S = 1.5            # the push is the biggest acceleration this long after max extension
 
 
 def _lowpass(y: np.ndarray) -> np.ndarray:
@@ -115,8 +116,11 @@ def xcorr_sync(track: MarkerTrack, imu: ImuRecording, axis: str = "auto", sign: 
         if np.all(np.isnan(corr)):
             continue
         k = int(np.nanargmax(corr))
-        far = np.abs(lags - lags[k]) > PEAK_LOBE_S
-        second = float(np.nanmax(corr[far])) if np.any(far & ~np.isnan(corr)) else -1.0
+        # Margin: best peak minus the next-best *other* peak (the rocking repeats, so
+        # side peaks exist; a near-tie would mean the shift is ambiguous).
+        peaks, _ = find_peaks(np.nan_to_num(corr, nan=-1.0))
+        others = [corr[p] for p in peaks if abs(lags[p] - lags[k]) > PEAK_LOBE_S]
+        second = float(max(others)) if others else -1.0
         results.append((float(corr[k]), float(lags[k]), float(corr[k]) - second, ax, sg))
     if not results:
         raise ValueError("video and IMU recordings do not overlap")
@@ -138,12 +142,48 @@ def xcorr_sync(track: MarkerTrack, imu: ImuRecording, axis: str = "auto", sign: 
     if margin < MIN_MARGIN:
         problems.append("correlation peak is not unique")
     detail = f"{'-' if sg < 0 else '+'}acc_{ax}, r = {r:.2f}, {tv[-1] - tv[0]:.1f} s of video"
-    return SyncResult(
+    forward = _forward_sign(track, imu, ax, sg, lag, t_ext)
+    return SyncResult(forward_sign=forward,
         offset_s=-lag, imu_forward=f"{'-' if sg < 0 else '+'}{ax}", video_event=video_event, imu_event=imu_event,
         quality="doubtful" if problems else "good",
         check_offset_s=-lag, check_corr=r, check_margin=margin,
         note=("; ".join(problems) + f" ({detail})") if problems else f"acceleration correlation: {detail}",
     )
+
+
+def _forward_sign(track: MarkerTrack, imu: ImuRecording, axis: str, sign: int, lag_s: float,
+                  t_ext: float | None) -> int:
+    """Direction of travel in the image (+1: to larger x). The final push defines "forward".
+
+    From the marker if it is seen again after the push. Otherwise from the IMU: the
+    biggest acceleration within PUSH_WINDOW_S after max extension is the push; `axis`
+    and `sign` give the IMU acceleration along image +x, `lag_s` its clock offset.
+    On all 10 official takes both sources agree (push to smaller x)."""
+    seen = push_direction(track)
+    if seen is not None:
+        return seen
+    t_g, a_g = imu_acceleration(imu, axis, sign)
+    t_video = t_g - lag_s
+    window = (t_video >= t_ext) & (t_video <= t_ext + PUSH_WINDOW_S) if t_ext is not None else np.ones_like(t_video, bool)
+    if window.sum() < 5:
+        return 1
+    seg = a_g[window]
+    return 1 if seg[int(np.argmax(np.abs(seg)))] > 0 else -1
+
+
+def travel_sign(track: MarkerTrack, sync: SyncResult | None = None) -> int:
+    """Direction of travel in the image (+1: larger x) for plotting: from the correlation
+    sync if there is one, else from the marker, else +1."""
+    if sync is not None and sync.imu_forward:
+        return sync.forward_sign
+    return push_direction(track) or 1
+
+
+def forward_axis(sync: SyncResult) -> str:
+    """The IMU axis pointing in the direction of travel, e.g. "+y" (imu_forward follows image +x)."""
+    if not sync.imu_forward or sync.forward_sign > 0:
+        return sync.imu_forward
+    return ("+" if sync.imu_forward.startswith("-") else "-") + sync.imu_forward[-1]
 
 
 def _turning_points(track: MarkerTrack, frames: np.ndarray, span: float, want: str | None) -> list[int]:
@@ -164,15 +204,12 @@ def _turning_points(track: MarkerTrack, frames: np.ndarray, span: float, want: s
     return sorted(turns)
 
 
-def max_extension_s(track: MarkerTrack) -> float | None:
-    """Time of maximum extension: the last turning point of x before the final push.
+def _push_split(track: MarkerTrack) -> tuple[np.ndarray, int] | None:
+    """Tracked frame indices and the position k in them where the final push starts.
 
     The marker is usually lost in the push (motion blur). The push gap is the first
     tracking gap after which x never turns back (no turning point any more); if there
-    is none, the push happens after the marker was last seen. If the marker is seen
-    again after the push, its x gives the push direction and only turning points of
-    the opposite kind count (push to smaller x: the furthest point back is a maximum).
-    The last such turning point before the push is the answer.
+    is none, the push happens after the marker was last seen (k = last index).
     """
     idx = np.flatnonzero(track.found)
     if len(idx) < EXT_SMOOTH_FRAMES:
@@ -181,14 +218,37 @@ def max_extension_s(track: MarkerTrack) -> float | None:
     if span <= 0:
         return None
     gaps = np.flatnonzero(np.diff(idx) > MAX_GAP_FRAMES + 1)      # gap after position k
-    k_push = len(idx) - 1
     for k in gaps:
         if not _turning_points(track, idx[k + 1:], span, None):
-            k_push = int(k)
-            break
-    before = idx[:k_push + 1]
-    want = None
-    if k_push + 1 < len(idx):
-        want = "max" if track.x_px[idx[k_push + 1]] < track.x_px[idx[k_push]] else "min"
-    turns = _turning_points(track, before, span, want)
+            return idx, int(k)
+    return idx, len(idx) - 1
+
+
+def push_direction(track: MarkerTrack) -> int | None:
+    """+1 if the final push moves the marker to larger image x, -1 to smaller, None if unseen.
+
+    Known only if the marker is seen again after the push gap."""
+    split = _push_split(track)
+    if split is None:
+        return None
+    idx, k = split
+    if k + 1 >= len(idx):
+        return None
+    return 1 if track.x_px[idx[k + 1]] > track.x_px[idx[k]] else -1
+
+
+def max_extension_s(track: MarkerTrack) -> float | None:
+    """Time of maximum extension: the last turning point of x before the final push.
+
+    If the push direction is known, only turning points of the opposite kind count
+    (push to smaller x: the furthest point back is a maximum).
+    """
+    split = _push_split(track)
+    if split is None:
+        return None
+    idx, k_push = split
+    span = float(np.nanmax(track.x_px) - np.nanmin(track.x_px))
+    direction = push_direction(track)
+    want = None if direction is None else ("max" if direction < 0 else "min")
+    turns = _turning_points(track, idx[:k_push + 1], span, want)
     return float(track.t_s[turns[-1]]) if turns else None

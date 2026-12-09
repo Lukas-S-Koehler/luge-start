@@ -2,7 +2,7 @@
 description: Dry-run the submission: Claude plays a grader who installs and runs the project from the README
 ---
 
-Run a submission dry run using `docs/submission-checklist.md` and `docs/requirements-tracker.md`.
+Run a submission dry run using the README Quick Start and `docs/requirements-tracker.md`.
 
 1. You are a lecturer who got only the repo link, the video and the Quick Start. Follow the README step by step as written; note every step that is unclear, missing or fails.
 2. Go through each requirement the team claims as done: can you see it in the GUI with the bundled example data? Ask the person where in the video it is shown.

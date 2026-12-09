@@ -1,4 +1,5 @@
 """Tests for lugestart.imu.processing on synthetic rotations (known answer)."""
+import dataclasses
 import numpy as np
 import pytest
 
@@ -56,3 +57,12 @@ def test_lowpass_rejects_cutoff_above_nyquist():
     t = np.arange(0, 1, 1 / FS)
     with pytest.raises(ValueError):
         lowpass(np.zeros_like(t), t, cutoff_hz=70)
+
+
+def test_measured_gravity_removes_sensor_scale_error():
+    # A sensor that reads 5 % high: a_z must still be zero at rest.
+    theta = np.full(1200, np.deg2rad(-12.0))
+    rec = _rec(theta)
+    rec = dataclasses.replace(rec, acc=rec.acc * 1.053)
+    lin = linear_acc_xz(rec, np.rad2deg(theta))
+    assert np.abs(lin).max() < 0.02

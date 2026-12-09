@@ -1,0 +1,11 @@
+take,quality,offset_s,correlation,margin,imu_forward,marker_found_pct,max_extension_s
+official_1,good,-0.128,0.997,0.069,-y,60.2,8.73
+official_12,good,-0.114,0.998,0.256,-y,35.0,4.7
+official_13,good,-0.072,0.993,0.524,-y,50.7,6.17
+official_14,good,-0.099,0.995,0.556,-y,36.7,4.73
+official_15,good,-0.078,0.998,0.48,-y,72.1,9.63
+official_21,good,-0.056,0.997,0.223,-y,46.6,6.24
+official_22,good,-0.048,0.996,0.585,-y,73.2,7.05
+official_23,good,-0.096,0.947,0.282,-y,61.1,6.94
+official_24,good,-0.026,0.997,0.404,-y,53.9,6.34
+official_25,good,-0.08,0.997,0.321,-y,55.3,8.53

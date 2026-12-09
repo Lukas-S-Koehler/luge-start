@@ -13,4 +13,4 @@ data/
     notes.txt      # who, when, camera position, marker size, anything odd
 ```
 
-Keep one tiny synthetic sample (a few seconds, no people) in `data/sample/` as the example data the graders load (see docs/submission-checklist.md).
+Keep one tiny synthetic sample (a few seconds, no people) in `data/sample/` as the example data the graders load.

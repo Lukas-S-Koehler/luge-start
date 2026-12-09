@@ -76,6 +76,9 @@ class SyncResult:
     # and the 3x3 matrix that turns raw sensor axes into sled axes (x forward, y lateral, z up).
     imu_forward: str = ""
     imu_to_sled: list | None = None
+    # Direction of travel in the image: +1 if the final push moves the marker to larger
+    # image x, -1 to smaller. Video and IMU are both shown with x = direction of travel.
+    forward_sign: int = 1
 
 
 @dataclass

@@ -35,13 +35,14 @@ from matplotlib.figure import Figure
 
 from ..io.bundle import is_bundle, load_bundle, save_bundle
 from ..io.imu_csv import load_imu
-from ..imu.processing import linear_acc_xz, pitch_deg, sled_rotation, to_sled_frame
+from ..imu.processing import gyro_bias, linear_acc_xz, pitch_deg, sled_rotation, to_sled_frame
 from ..models import Annotation, ImuRecording, MarkerTrack, Recording, SyncResult
 from ..record.imu_recorder import DEFAULT_IMU_ADDRESS, RECORDING_RATE_HZ, ImuRecorder, ImuRecorderError
 from ..record.webcam import preview_camera, record_webcam
 from ..sync.marks import AUTO, auto_marks
 from ..sync.estimate import check_sync, estimate_offset, manual_sync, shift_imu
-from ..sync.xcorr import xcorr_sync
+from ..sync.xcorr import forward_axis, travel_sign, xcorr_sync
+from ..analysis.kinematics import sled_frame_xy
 from ..sync.events import (find_event_imu, find_event_video,
                            find_still_event_imu, find_still_event_video)
 from .analysis import AnalysisTab
@@ -153,6 +154,12 @@ def safe_name(raw: str) -> str:
     """A name usable as a folder name: letters, digits, _ and - only."""
     return re.sub(r"[^\w\-]+", "_", raw.strip()).strip("_")
 
+
+
+def _plot_caption(ax, text: str) -> None:
+    """Small grey caption in the top-left corner: what this plot is, for a first-time viewer."""
+    ax.text(0.005, 0.97, text, transform=ax.transAxes, fontsize=8, color="#444", ha="left", va="top",
+            bbox=dict(facecolor="white", edgecolor="none", alpha=0.6, pad=1))
 
 class App:
     def __init__(self, window: tk.Tk) -> None:
@@ -319,22 +326,23 @@ class App:
         self.figure.clear()
         # Fixed margins: the top one leaves room for the landmark names, the left one for two-line axis labels.
         self.figure.subplots_adjust(left=0.08, right=0.93, top=0.89, bottom=0.08, hspace=0.18)
-        rows = 5 if self.show_raw_var.get() else 3
+        rows = 6 if self.show_raw_var.get() else 4
         k = 1
         self.ax_acc = self.ax_gyr = None
-        if rows == 5:
+        if rows == 6:
             self.ax_acc = self.figure.add_subplot(rows, 1, 1)
             self.ax_gyr = self.figure.add_subplot(rows, 1, 2, sharex=self.ax_acc)
             k = 3
         self.ax_lin = self.figure.add_subplot(rows, 1, k, sharex=self.ax_acc)
+        # alpha and omega get their own plots: one y-axis per plot, no twin axis to decode.
         self.ax_alpha = self.figure.add_subplot(rows, 1, k + 1, sharex=self.ax_lin)
-        self.ax_marker = self.figure.add_subplot(rows, 1, k + 2, sharex=self.ax_lin)
-        self.ax_omega = self.ax_alpha.twinx()
+        self.ax_omega = self.figure.add_subplot(rows, 1, k + 2, sharex=self.ax_lin)
+        self.ax_marker = self.figure.add_subplot(rows, 1, k + 3, sharex=self.ax_lin)
 
     def _imu_axes(self) -> list:
         """The IMU plots currently shown, top to bottom."""
         raw = [self.ax_acc, self.ax_gyr] if self.ax_acc is not None else []
-        return raw + [self.ax_lin, self.ax_alpha]
+        return raw + [self.ax_lin, self.ax_alpha, self.ax_omega]
 
     def _on_show_raw(self) -> None:
         self._build_axes()
@@ -899,9 +907,10 @@ class App:
         else:
             xcorr_note = f"acceleration correlation {xsync.quality}: {xsync.note}"
         if xsync is not None and xsync.quality == "good":
-            if xsync.imu_forward[-1] in "xy" and xsync.imu_forward != "+x":
-                # Turn the IMU into the sled frame (forward = x), so M1 shows the right plane.
-                rotation = sled_rotation(xsync.imu_forward)
+            forward = forward_axis(xsync)        # IMU axis pointing in the direction of travel
+            if forward[-1] in "xy" and forward != "+x":
+                # Turn the IMU into the sled frame (x = direction of travel), so M1 shows the right plane.
+                rotation = sled_rotation(forward)
                 self.imu = to_sled_frame(self.imu, rotation)
                 self.imu_to_sled = rotation @ self.imu_to_sled
             self.sync = dataclasses.replace(xsync, imu_to_sled=self.imu_to_sled.tolist())
@@ -909,7 +918,7 @@ class App:
             self._apply_auto_marks()
             self.set_status(f"Synchronised by acceleration correlation: IMU shifted by "
                             f"{self.sync.offset_s:+.3f} s ({self.sync.note}). "
-                            f"IMU shown in the sled frame (sensor {xsync.imu_forward} = forward).")
+                            f"IMU shown in the sled frame (sensor {forward} = direction of travel).")
             self.redraw()
             return
         # 2nd choice: the lecturers' event method (max extension), then still phases.
@@ -991,9 +1000,7 @@ class App:
             self.set_status(f"Step 2: video landmark at {self._manual_video_t:.2f} s. Now click the same "
                             "moment in one of the IMU plots above.")
             return
-        if event.inaxes is self.ax_omega:
-            pass                                    # twin axis shares the alpha plot's time axis
-        elif event.inaxes is self.ax_marker:
+        if event.inaxes is self.ax_marker:
             self.set_status("Step 2: click the same moment in an IMU plot (not the marker plot).", error=True)
             return
         # The IMU plots show the shifted clock once synchronised; the sync needs the raw IMU clock.
@@ -1022,18 +1029,21 @@ class App:
                                  bg="#f9a825", fg="black")
 
     def _plot_alpha_omega(self, imu: ImuRecording) -> None:
-        """M1: x-z acceleration (gravity removed) and angular rate omega; pitch alpha as an extra."""
+        """M1: x-z acceleration (gravity removed), pitch angle alpha and pitch rate omega."""
         alpha = pitch_deg(imu)
         lin = linear_acc_xz(imu, alpha)
-        raw_and_trend(self.ax_lin, imu.t_s, lin[:, 0], "#1f77b4", "a_x (forward)")
+        raw_and_trend(self.ax_lin, imu.t_s, lin[:, 0], "#1f77b4", "a_x (along the sled)")
         raw_and_trend(self.ax_lin, imu.t_s, lin[:, 1], "#ff7f0e", "a_z (up)")
-        self.ax_lin.legend(loc="upper right", ncol=2, fontsize=8, title="pale: raw, bold: 3 Hz low-pass",
-                           title_fontsize=7)
+        self.ax_lin.legend(loc="upper right", ncol=2, fontsize=7)
         self.ax_lin.set_ylabel(f"a x-z, no g\n[{imu.acc_unit}]", fontsize=9)
-        self.ax_alpha.plot(imu.t_s, alpha, color="#005f73", linewidth=1.0, label="alpha (pitch)")
-        raw_and_trend(self.ax_omega, imu.t_s, imu.gyr[:, 1], "#ae2012", "omega (pitch rate)", fit_trend=True)
-        self.ax_alpha.set_ylabel("alpha\n[deg]", color="#005f73", fontsize=9)
-        self.ax_omega.set_ylabel(f"omega\n[{imu.gyr_unit}]", color="#ae2012", fontsize=9)
+        self.ax_alpha.plot(imu.t_s, alpha, color="#005f73", linewidth=1.2)
+        omega = imu.gyr[:, 1] - gyro_bias(imu)               # the gyro reads ~0.9 deg/s at rest
+        raw_and_trend(self.ax_omega, imu.t_s, omega, "#ae2012", "omega", fit_trend=True)
+        self.ax_alpha.set_ylabel("alpha\n[deg]", fontsize=9)
+        self.ax_omega.set_ylabel(f"omega\n[{imu.gyr_unit}]", fontsize=9)
+        _plot_caption(self.ax_lin, "M1  acceleration, gravity removed")
+        _plot_caption(self.ax_alpha, "M1  alpha: pitch angle (level = tilt at rest)")
+        _plot_caption(self.ax_omega, "M1  omega: pitch rate")
 
     def _update_info(self) -> None:
         """What is open, and facts about the data that expose a wrong file or a bad take at a glance."""
@@ -1081,10 +1091,8 @@ class App:
                          color=colour, ha="left", va="bottom", annotation_clip=False)
 
     def redraw(self) -> None:
-        for ax in self._imu_axes() + [self.ax_omega, self.ax_marker]:
+        for ax in self._imu_axes() + [self.ax_marker]:
             ax.clear()
-        self.ax_omega.yaxis.set_label_position("right")   # clear() puts the twin axis back on the left
-        self.ax_omega.yaxis.tick_right()
         self._update_badge()
 
         imu = self.imu_shifted or self.imu          # shifted copy once synchronised
@@ -1101,10 +1109,13 @@ class App:
             self.ax_lin.text(0.5, 0.5, "no IMU data", ha="center", va="center", transform=self.ax_lin.transAxes)
 
         if self.track is not None:
-            self.ax_marker.plot(self.track.t_s, self.track.x_px, label="x", linewidth=0.9)
-            self.ax_marker.plot(self.track.t_s, self.track.y_px, label="y", linewidth=0.9)
+            # Same axes as the IMU: x = direction of travel, y = up (kinematics.sled_frame_xy).
+            x_fwd, y_up = sled_frame_xy(self.track, travel_sign(self.track, self.sync))
+            self.ax_marker.plot(self.track.t_s, x_fwd, label="x (travel)", linewidth=0.9)
+            self.ax_marker.plot(self.track.t_s, y_up, label="y (up)", linewidth=0.9)
             shade_lost(self.ax_marker, self.track)
-            self.ax_marker.legend(loc="upper right", ncol=2, fontsize=8)
+            self.ax_marker.legend(loc="lower left", ncol=3, fontsize=7)
+            _plot_caption(self.ax_marker, "M2  marker position from its start")
         else:
             self.ax_marker.text(0.5, 0.5, "no video data", ha="center", va="center",
                                 transform=self.ax_marker.transAxes)
@@ -1112,7 +1123,9 @@ class App:
         self._draw_marks()
         self._update_info()
         self._update_buttons()
-        self.ax_marker.set_ylabel("marker\n[px]", fontsize=9)
+        self.ax_marker.set_ylabel("position\n[px]", fontsize=9)
+        for ax in self._imu_axes() + [self.ax_marker]:
+            ax.tick_params(labelsize=8)
         for ax in self._imu_axes():
             ax.tick_params(labelbottom=False)         # one time axis at the bottom is enough
         self.figure.align_ylabels()

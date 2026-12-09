@@ -18,7 +18,7 @@ from scipy.signal import butter, filtfilt
 
 from ..models import ImuRecording
 
-G_MS2 = 9.81  # standard gravity; only used to gate the accelerometer
+G_MS2 = 9.81  # standard gravity; gates the accelerometer, fallback for gravity_ms2
 
 
 def lowpass(x: np.ndarray, t_s: np.ndarray, cutoff_hz: float, order: int = 4) -> np.ndarray:
@@ -34,19 +34,45 @@ def lowpass(x: np.ndarray, t_s: np.ndarray, cutoff_hz: float, order: int = 4) ->
     return filtfilt(b, a, x, axis=0)
 
 
-PITCH_TAU_S = 5.0        # complementary filter time constant (see pitch_deg)
-BIAS_WINDOW_S = 1.0      # gyro bias = median rate over the first second (sled still before the start)
+PITCH_TAU_S = 20.0       # complementary filter time constant (see pitch_deg)
+BIAS_WINDOW_S = 1.0      # rest window at the start of a take (gyro bias, measured gravity)
 
 
 def gyro_bias(rec: ImuRecording, window_s: float = BIAS_WINDOW_S) -> float:
-    """Rate offset of the pitch gyro (file unit), from the first second if the sensor is still."""
+    """Rate offset of the pitch gyro (file unit).
+
+    From the first second if the sensor is still there. Otherwise the median rate of
+    the whole take: the sled starts and ends at about the same tilt, so its true mean
+    pitch rate is about zero, and the median ignores the short push. On the official
+    takes the gyro reads about +0.9 deg/s at rest (docs/decisions.md, 2026-12-09).
+    """
     first = rec.t_s - rec.t_s[0] <= window_s
     if first.sum() < 5:
         return 0.0
-    tilt = np.rad2deg(np.arctan2(-rec.acc[first, 0], rec.acc[first, 2]))
-    if np.ptp(tilt) > 1.0:          # the sensor is already moving: no bias estimate
-        return 0.0
+    if not _still_start(rec, first):    # sled handled in the first second: use the whole take
+        return float(np.median(rec.gyr[:, 1]))
     return float(np.median(rec.gyr[first, 1]))
+
+
+def _still_start(rec: ImuRecording, first: np.ndarray) -> bool:
+    """True if the sensor rests during the first second (tilt noise below 1 deg).
+    On the official takes only some starts are still: the sled is often moved early."""
+    tilt = np.rad2deg(np.arctan2(-rec.acc[first, 0], rec.acc[first, 2]))
+    return bool(np.std(tilt) <= 1.0)
+
+
+def gravity_ms2(rec: ImuRecording, window_s: float = BIAS_WINDOW_S) -> float:
+    """Gravity in the x-z plane as this sensor measures it, over the first second (sled at rest).
+
+    The Xsens DOT on the official takes reads 10.33 m/s^2 at rest, not 9.81: a scale
+    error of about 5 %. Subtracting 9.81 left a constant +0.5 m/s^2 in a_z. Falls
+    back to 9.81 when the value is implausible (sensor not at rest)."""
+    first = rec.t_s - rec.t_s[0] <= window_s
+    if first.sum() < 5:
+        return G_MS2
+    mean = rec.acc[first].mean(axis=0)
+    g = float(np.hypot(mean[0], mean[2]))       # in the x-z plane: a small roll tilts g out of it
+    return g if 9.0 <= g <= 11.0 else G_MS2
 
 
 def pitch_deg(rec: ImuRecording, tau_s: float = PITCH_TAU_S) -> np.ndarray:
@@ -56,8 +82,9 @@ def pitch_deg(rec: ImuRecording, tau_s: float = PITCH_TAU_S) -> np.ndarray:
     tilt is drift-free but wrong while the sled accelerates, because it cannot tell
     forward acceleration from tilt (1 m/s^2 forward looks like 6 deg of tilt). Blend:
     trust the gyro on times shorter than tau_s, the accelerometer on longer ones.
-    tau_s = 5 s is longer than one rocking cycle (about 2-3 s), so the rocking
-    accelerations hardly leak into alpha (with 1 s they made up most of the curve,
+    tau_s = 20 s is much longer than one rocking cycle (about 2-3 s), so the rocking
+    accelerations hardly leak into alpha. On the 10 official takes it matches the
+    gyro-only pitch with r 0.83-0.99 (tau 5 s: 0.38-0.94; with 1 s the accelerations made up most of the curve,
     official takes 2026-12-09, docs/decisions.md). The accelerometer is ignored when
     |acc_xz| differs a lot from g.
     """
@@ -68,9 +95,17 @@ def pitch_deg(rec: ImuRecording, tau_s: float = PITCH_TAU_S) -> np.ndarray:
     mag_ok = np.abs(np.hypot(ax, az) - G_MS2) < 0.15 * G_MS2
 
     start = t_s - t_s[0] <= BIAS_WINDOW_S
-    still_start = start.sum() >= 5 and np.ptp(np.rad2deg(theta_acc[start])) <= 1.0
     theta = np.empty(len(t_s))
-    theta[0] = float(np.median(theta_acc[start])) if still_start else theta_acc[0]   # median: less noise
+    # Start value: with tau_s = 20 s a wrong start fades slowly, so never take one noisy
+    # sample. If the sensor rests in the first second, the median tilt there. Otherwise:
+    # accelerometer tilt = start value + gyro angle so far + acceleration error; the
+    # median of (tilt - gyro angle) over the take cancels the gyro part and averages
+    # the acceleration error out.
+    if start.sum() >= 5 and _still_start(rec, start):
+        theta[0] = float(np.median(theta_acc[start]))
+    else:
+        gyro_angle = np.concatenate([[0.0], np.cumsum(0.5 * (wy[1:] + wy[:-1]) * np.diff(t_s))])
+        theta[0] = float(np.median(theta_acc - gyro_angle))
     for k in range(1, len(t_s)):
         dt = t_s[k] - t_s[k - 1]
         pred = theta[k - 1] + wy[k] * dt
@@ -86,10 +121,11 @@ def linear_acc_xz(rec: ImuRecording, pitch: np.ndarray) -> np.ndarray:
     """Acceleration in the sensor x-z plane with gravity removed, (M, 2) in m/s^2.
 
     Column 0 is x, column 1 is z (sensor frame). Gravity in the sensor frame
-    is (-g sin(theta), g cos(theta)); subtract it from the reading.
+    is (-g sin(theta), g cos(theta)); subtract it from the reading. g is the
+    value this sensor reads at rest (gravity_ms2), so its scale error cancels.
     """
     theta = np.deg2rad(pitch)
-    gravity = G_MS2 * np.column_stack([-np.sin(theta), np.cos(theta)])
+    gravity = gravity_ms2(rec) * np.column_stack([-np.sin(theta), np.cos(theta)])
     return rec.acc[:, [0, 2]] - gravity
 
 
