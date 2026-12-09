@@ -28,7 +28,8 @@ POLY_ORDER = 3
 class Kinematics:
     """Smoothed marker motion on an even time grid (video clock).
 
-    Image coordinates: x to the right, y downwards. `unit` is "px" or "m";
+    Sled frame, like the IMU: x = direction of travel, y = up (the IMU's z), both
+    measured from where the marker was first seen. `unit` is "px" or "m";
     velocities are unit/s, accelerations unit/s^2.
     """
 
@@ -45,6 +46,20 @@ class Kinematics:
     @property
     def speed(self) -> np.ndarray:
         return np.hypot(self.vx, self.vy)
+
+
+def sled_frame_xy(track: MarkerTrack, forward_sign: int = 1) -> tuple[np.ndarray, np.ndarray]:
+    """Marker position in the sled frame (px, NaN where lost): x along the direction of
+    travel, y up, from the first tracked position.
+
+    The image has x to the right and y downwards; on the official set-up the sled
+    travels to the left (forward_sign = -1, SyncResult.forward_sign). Flipping both
+    makes "x" mean the same in the video and the IMU plots, and "up" positive in both."""
+    ok = track.found
+    if not ok.any():
+        return track.x_px.copy(), track.y_px.copy()
+    first = int(np.flatnonzero(ok)[0])
+    return forward_sign * (track.x_px - track.x_px[first]), -(track.y_px - track.y_px[first])
 
 
 def metres_per_px(track: MarkerTrack, marker_size_mm: float | None) -> float | None:
@@ -66,7 +81,7 @@ def _odd_window(n_frames: float, minimum: int) -> int:
 
 
 def kinematics(track: MarkerTrack, marker_size_mm: float | None = None,
-               window_s: float = 0.25) -> Kinematics:
+               window_s: float = 0.25, forward_sign: int = 1) -> Kinematics:
     """Smoothed position, velocity and acceleration of the marker.
 
     window_s is the width of the smoothing window: longer is smoother but flattens
@@ -78,8 +93,9 @@ def kinematics(track: MarkerTrack, marker_size_mm: float | None = None,
     t0, t1 = float(track.t_s[0]), float(track.t_s[-1])
     n = int(round((t1 - t0) * track.fps)) + 1
     t_s = np.linspace(t0, t1, n)
-    x = np.interp(t_s, track.t_s[ok], track.x_px[ok])     # gaps filled; ends held at the nearest value
-    y = np.interp(t_s, track.t_s[ok], track.y_px[ok])
+    x_fwd, y_up = sled_frame_xy(track, forward_sign)
+    x = np.interp(t_s, track.t_s[ok], x_fwd[ok])          # gaps filled; ends held at the nearest value
+    y = np.interp(t_s, track.t_s[ok], y_up[ok])
 
     window = _odd_window(window_s * track.fps, POLY_ORDER + 2)
     if window > n:

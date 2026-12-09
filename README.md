@@ -29,13 +29,14 @@ The synthetic example contains no people (a marker moving like a start, an IMU f
 ## Using the app (2 minutes)
 1. **Measurement tab, Open recording...** (or **Open bundle...**): the marker is tracked in every frame (ArUco marker 42, OpenCV). The info line shows video length, fps, the share of frames with the marker and the IMU rate.
 2. **Synchronise**: the IMU time axis is shifted onto the video clock. The green badge shows the offset and the method. **Manual sync** (click the same moment in the marker and the IMU plot) is the fallback.
-3. The three plots, on one time axis after the sync:
-   - **a x-z** (M1): sled acceleration along the sled (x, positive = image right) and up (z), gravity removed. Pale = raw (wheel vibration), bold = 3 Hz low-pass.
-   - **alpha / omega** (M1): pitch angle of the sled and pitch rate (pale raw, bold trend).
-   - **marker x, y** (M2) in pixels; grey bands = marker lost (motion blur in the fast push).
+3. The four plots, on one time axis after the sync. **One coordinate system for both sensors:** x = direction of travel (set by the final push), up = positive. The camera's image axes (x right, y down) are flipped to match, and the IMU is rotated to match.
+   - **a x-z** (M1): sled acceleration along the direction of travel (a_x) and up (a_z), gravity removed. Pale = raw (wheel vibration), bold = 3 Hz low-pass.
+   - **alpha** (M1): pitch angle of the IMU, which sits on the sprung seat; its level is the mounting tilt.
+   - **omega** (M1): pitch rate measured by the gyroscope (gyro offset removed).
+   - **marker x, y** (M2): position from the start in pixels, x along the direction of travel, y up (the IMU's z). Grey bands = marker lost (motion blur in the fast push).
    - Vertical lines: automatic landmarks (movement start, **max extension** = furthest point back before the push, peak speed).
 4. **Synchronised video** (O1), left of the plots: play, step, slider; the orange line in every plot is the frame shown; click a plot to jump the video there.
-5. **Analysis tab** (O3-O5): full video player synchronised with the plots, a **start summary** (rocking phase, pull-back at max extension, push acceleration and the speed it adds, measured by the IMU because the camera loses the marker in the push) (slider, play, step, click a plot to jump; a vertical line shows the current frame), position and speed of the sled, markers (add at cursor, rename, delete; saved with the data), **Save bundle** / **Open bundle** (one folder with video, IMU, tracking, sync and marks), **Compare...** two starts aligned on the max-extension landmark. "Advanced" has the marker size (gives metres instead of pixels) and extra plots (sync check).
+5. **Analysis tab** (O3-O5): full video player synchronised with the plots, a **start summary** (rocking phase, pull-back at max extension, push acceleration and the speed it adds, measured by the IMU because the camera loses the marker in the push) (slider, play, step, click a plot to jump; a vertical line shows the current frame), three plots along the direction of travel (position, velocity, and acceleration from video and IMU on top of each other, with their agreement r: the visible check of the sync), markers (add at cursor, rename, delete; saved with the data), **Save bundle** / **Open bundle** (one folder with video, IMU, tracking, sync and marks), **Compare...** two starts aligned on the max-extension landmark. "Advanced" has the marker size (gives metres instead of pixels) and extra plots (alpha, omega).
 
 ## How the synchronisation works
 IMU and camera have separate clocks, so one time offset is unknown. The marker x gives the sled acceleration in the video (x differentiated twice); the IMU measures the same acceleration along its forward axis. Both are low-passed at 2 Hz (the rocking is about 0.3-1 Hz, wheel vibration is far above), and the time shift with the highest correlation wins. It is a pure time shift: the signals are not changed. The rocking phase before the push is enough, so the sync works although the marker is lost in the fast push. The IMU forward axis is found automatically (on the official set-up the sensor's -y points forward); the IMU is then shown in the sled frame. Result on 10 official takes: all GOOD, correlation 0.95-1.00, offsets -0.03 to -0.13 s. If the correlation is doubtful, the app falls back to the event method (max extension in both signals) and finally to manual sync. Details and evidence: [`docs/decisions.md`](docs/decisions.md).
@@ -49,7 +50,7 @@ Ten starts recorded with the official set-up (two laptops). `python tools/result
 More: [`correlation_curve.png`](docs/results/correlation_curve.png) (one clear best shift), [`pitch_filter.png`](docs/results/pitch_filter.png) (why alpha needs a long filter time constant), [`tracking_coverage.png`](docs/results/tracking_coverage.png) (where the marker is lost), [`summary.csv`](docs/results/summary.csv).
 
 ## Known limits
-- The marker is lost by motion blur in the fastest part of the push; speed inside a grey band is interpolated. A camera with shorter exposure or higher frame rate would close the gap.
+- The marker is lost by motion blur in the fastest part of the push; velocity and video acceleration are not drawn inside a grey band, the position there is interpolated. A camera with shorter exposure or higher frame rate would close the gap.
 - Units are pixels unless the printed marker size is entered (valid for motion parallel to the image plane).
 - Pose estimation (O6) is not implemented.
 

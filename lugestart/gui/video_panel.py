@@ -22,7 +22,7 @@ from ..vision.video import VideoReader, frame_index_at
 
 PANEL_WIDTH_PX = 360
 PANEL_HEIGHT_PX = 270          # placeholder size before a video is loaded (4:3)
-TIME_LABEL_CHARS = 34
+TIME_LABEL_CHARS = 38
 TICK_MS = 33
 
 
@@ -52,7 +52,7 @@ class VideoPanel:
         ttk.Button(row, text=">", width=3, command=lambda: self.step(1)).pack(side="left")
         self.time_var = tk.StringVar(value="")
         ttk.Label(self.frame, textvariable=self.time_var, width=TIME_LABEL_CHARS,
-                  font="TkFixedFont").pack(anchor="w", padx=4)
+                  font="TkFixedFont", anchor="w").pack(anchor="w", padx=4)
         self.slider_var = tk.DoubleVar(value=0.0)
         self.slider = ttk.Scale(self.frame, from_=0.0, to=1.0, variable=self.slider_var,
                                 command=self._on_slider)

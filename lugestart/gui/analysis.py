@@ -25,7 +25,8 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
 
 from ..analysis.compare import make_take
-from ..analysis.kinematics import Kinematics, agreement, kinematics
+from ..analysis.kinematics import Kinematics, agreement, kinematics, sled_frame_xy
+from ..sync.xcorr import MAX_GAP_FRAMES, travel_sign
 from ..analysis.summary import start_summary
 from .plotting import raw_and_trend, shade_lost
 from ..imu.processing import gyro_bias, linear_acc_xz, lowpass, pitch_deg
@@ -80,20 +81,14 @@ class AnalysisTab:
         size_entry = ttk.Entry(self.advanced_panel, textvariable=self.size_var, width=6)
         size_entry.pack(side="left")
         size_entry.bind("<Return>", lambda _e: self.refresh())
-        size_entry.bind("<FocusOut>", lambda _e: self.refresh())
+        # Update while typing too: on macOS a click into the plots does not take the focus
+        # from the entry, so <FocusOut> never fired and the plots stayed in pixels.
+        self._size_job = None
+        self.size_var.trace_add("write", lambda *_a: self._refresh_soon())
         ttk.Label(self.advanced_panel, text="(gives m instead of px)").pack(side="left", padx=4)
         self.more_plots_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(self.advanced_panel, text="more plots (IMU acceleration, sync check)",
+        ttk.Checkbutton(self.advanced_panel, text="more plots (IMU alpha and omega)",
                         variable=self.more_plots_var, command=self._on_more_plots).pack(side="left", padx=(14, 4))
-        ttk.Label(self.advanced_panel, text="check axis").pack(side="left", padx=(10, 2))
-        self.axis_var = tk.StringVar(value="x")
-        axis_box = ttk.Combobox(self.advanced_panel, textvariable=self.axis_var, values=["x", "y", "z"],
-                                width=3, state="readonly")
-        axis_box.pack(side="left")
-        axis_box.bind("<<ComboboxSelected>>", lambda _e: self.refresh())
-        self.flip_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(self.advanced_panel, text="flip IMU sign", variable=self.flip_var,
-                        command=self.refresh).pack(side="left", padx=8)
 
         self.badge = tk.Label(parent, text="Sync: not done", anchor="w", padx=8, pady=2, bg="#e0e0e0", fg="black")
         self.badge.pack(fill="x", pady=(0, 4))
@@ -117,7 +112,9 @@ class AnalysisTab:
         ttk.Combobox(controls, textvariable=self.speed_var, values=SPEEDS, width=5,
                      state="readonly").pack(side="left", padx=6)
         self.time_var = tk.StringVar(value="t = 0.000 s   frame 0")
-        ttk.Label(controls, textvariable=self.time_var).pack(side="left", padx=6)
+        # Fixed width: a label that grows would resize the plots next to it (shaking).
+        ttk.Label(controls, textvariable=self.time_var, width=26, font="TkFixedFont",
+                  anchor="w").pack(side="left", padx=6)
 
         self.slider_var = tk.DoubleVar(value=0.0)
         self.slider = ttk.Scale(left, from_=0.0, to=1.0, variable=self.slider_var, command=self._on_slider)
@@ -148,22 +145,32 @@ class AnalysisTab:
         self.canvas.mpl_connect("motion_notify_event", self._on_plot_mouse)
 
     def _build_axes(self) -> None:
-        """Default: marker position, speed, alpha/omega (what a coach reads from a start).
-        "More plots" adds the IMU x-z acceleration and the marker-vs-IMU sync check."""
+        """Default: the start along the direction of travel, video and IMU together:
+        position, velocity, acceleration (video and IMU on top of each other: the sync check).
+        "More plots" adds the IMU pitch angle alpha and pitch rate omega."""
         self.figure.clear()
         more = self.more_plots_var.get()
-        rows = 6 if more else 4
+        rows = 5 if more else 3
         self.ax_pos = self.figure.add_subplot(rows, 1, 1)
         self.ax_speed = self.figure.add_subplot(rows, 1, 2, sharex=self.ax_pos)
-        self.ax_alpha = self.figure.add_subplot(rows, 1, 3, sharex=self.ax_pos)
-        self.ax_omega = self.figure.add_subplot(rows, 1, 4, sharex=self.ax_pos)   # own plot, no twin axis
-        self.ax_acc = self.figure.add_subplot(rows, 1, 5, sharex=self.ax_pos) if more else None
-        self.ax_val = self.figure.add_subplot(rows, 1, 6, sharex=self.ax_pos) if more else None
+        self.ax_acc = self.figure.add_subplot(rows, 1, 3, sharex=self.ax_pos)
+        self.ax_alpha = self.figure.add_subplot(rows, 1, 4, sharex=self.ax_pos) if more else None
+        self.ax_omega = self.figure.add_subplot(rows, 1, 5, sharex=self.ax_pos) if more else None
 
     def _shown_axes(self) -> list:
         """The plots currently shown, top to bottom."""
-        return [ax for ax in (self.ax_pos, self.ax_speed, self.ax_alpha, self.ax_omega, self.ax_acc, self.ax_val)
+        return [ax for ax in (self.ax_pos, self.ax_speed, self.ax_acc, self.ax_alpha, self.ax_omega)
                 if ax is not None]
+
+    def _refresh_soon(self) -> None:
+        """Refresh once typing pauses (0.4 s), not on every key."""
+        if self._size_job is not None:
+            self.window.after_cancel(self._size_job)
+        self._size_job = self.window.after(400, self._size_typed)
+
+    def _size_typed(self) -> None:
+        self._size_job = None
+        self.refresh()
 
     def _on_more_plots(self) -> None:
         self._build_axes()
@@ -212,12 +219,13 @@ class AnalysisTab:
             except ValueError as err:
                 self.info_var.set(str(err))
 
-        key = (id(track), self.marker_size_mm)
+        sign = travel_sign(track, self.app.sync) if track is not None else 1
+        key = (id(track), self.marker_size_mm, sign)
         if key != self._kin_key:
             self._kin_key, self.kin, self._kin_error = key, None, ""
             if track is not None:
                 try:
-                    self.kin = kinematics(track, self.marker_size_mm)
+                    self.kin = kinematics(track, self.marker_size_mm, forward_sign=sign)
                 except ValueError as err:
                     self._kin_error = str(err)
 
@@ -232,7 +240,7 @@ class AnalysisTab:
             line.set_xdata([self.cursor_s, self.cursor_s])
         track = self.app.track
         index = frame_index_at(track.t_s, self.cursor_s) if track is not None else 0
-        self.time_var.set(f"t = {self.cursor_s:.3f} s   frame {index}")
+        self.time_var.set(f"t = {self.cursor_s:7.3f} s   frame {index:4d}")
         self._show_frame(index)
         self.canvas.draw_idle()
 
@@ -374,14 +382,10 @@ class AnalysisTab:
             self._pitch_cache = (imu, pitch_deg(imu))
         return self._pitch_cache[1]
 
-    def _imu_axis_acc(self, imu, axis: str) -> np.ndarray:
-        """Low-passed acceleration along one sensor axis with gravity removed, in m/s^2."""
-        pitch = self._pitch(imu)
-        if axis == "y":
-            raw = imu.acc[:, 1] - np.median(imu.acc[:, 1])           # y is not tilted by pitch
-        else:
-            raw = linear_acc_xz(imu, pitch)[:, 0 if axis == "x" else 1]
-        return lowpass(raw, imu.t_s, IMU_LOWPASS_HZ)
+    def _imu_forward_acc(self, imu) -> np.ndarray:
+        """IMU acceleration along the direction of travel, gravity removed, low-passed (m/s^2).
+        After Synchronise the IMU is in the sled frame, so this is sensor x."""
+        return lowpass(linear_acc_xz(imu, self._pitch(imu))[:, 0], imu.t_s, IMU_LOWPASS_HZ)
 
     def _update_summary(self) -> None:
         """Key numbers of the start (analysis/summary.py); the IMU part needs a sync."""
@@ -414,28 +418,39 @@ class AnalysisTab:
     def _placeholder(ax, text: str) -> None:
         ax.text(0.5, 0.5, text, ha="center", va="center", transform=ax.transAxes, color="#666666")
 
-    def _plot_validation(self, imu) -> None:
-        """Marker acceleration vs IMU acceleration on the same axis, with their agreement."""
-        ax, kin = self.ax_val, self.kin
-        if kin is None or imu is None:
-            self._placeholder(ax, "needs tracked video and IMU")
+    def _plot_acceleration(self, imu) -> None:
+        """Acceleration along the direction of travel: IMU and video on top of each other.
+
+        Two sensors, one quantity: if they agree, the sync and both measurements are right.
+        Without a marker size the video is in px/s^2, so both are scaled to the same
+        spread and only the shape is compared (and the axis says so)."""
+        ax, kin = self.ax_acc, self.kin
+        if imu is None and kin is None:
+            self._placeholder(ax, "no data")
             return
-        sign = -1.0 if self.flip_var.get() else 1.0
-        imu_acc = sign * self._imu_axis_acc(imu, self.axis_var.get())
-        marker_acc = kin.ax
-        r = agreement(kin.t_s, marker_acc, imu.t_s, imu_acc)
-        if kin.unit == "m":
-            ax.plot(kin.t_s, marker_acc, color="#005f73", linewidth=1.0, label="marker x (video)")
-            ax.plot(imu.t_s, imu_acc, color="#ae2012", linewidth=1.0, label=f"IMU {self.axis_var.get()}")
-            ax.set_ylabel("acc [m/s^2]")
-        else:   # no scale: compare only the shape, and say so
-            z = lambda v: (v - np.mean(v)) / (np.std(v) or 1.0)    # noqa: E731
-            ax.plot(kin.t_s, z(marker_acc), color="#005f73", linewidth=1.0, label="marker x (video)")
-            ax.plot(imu.t_s, z(imu_acc), color="#ae2012", linewidth=1.0, label=f"IMU {self.axis_var.get()}")
-            ax.set_ylabel("acc, normalised")
+        imu_acc = self._imu_forward_acc(imu) if imu is not None else None
+        # Video acceleration only where the marker was seen (in a long gap it is a guess).
+        video_acc = np.where(_seen_on_grid(self.app.track, kin.t_s), kin.ax, np.nan) if kin is not None else None
+        if kin is not None and (imu_acc is None or kin.unit == "m"):
+            ax.plot(kin.t_s, video_acc, color="#005f73", linewidth=1.1, label="video (marker)")
+        if imu_acc is not None:
+            if kin is not None and kin.unit != "m":
+                z = lambda v: (v - np.nanmean(v)) / (np.nanstd(v) or 1.0)    # noqa: E731
+                ax.plot(kin.t_s, z(video_acc), color="#005f73", linewidth=1.1, label="video (marker)")
+                ax.plot(imu.t_s, z(imu_acc), color="#ae2012", linewidth=1.1, label="IMU")
+                ax.set_ylabel("acceleration\n(shape only)")
+            else:
+                ax.plot(imu.t_s, imu_acc, color="#ae2012", linewidth=1.1, label="IMU")
+                ax.set_ylabel("acceleration\n[m/s^2]")
+        else:
+            ax.set_ylabel(f"acceleration\n[{kin.unit}/s^2]")
+        ax.axhline(0, color="#999", linewidth=0.6)
         ax.legend(loc="upper right", ncol=2, fontsize=8)
-        verdict = "no overlap" if np.isnan(r) else f"r = {r:+.2f}"
-        ax.set_title(f"sync check: marker vs IMU acceleration ({verdict})", fontsize=9)
+        if kin is not None and imu_acc is not None:
+            seen = ~np.isnan(video_acc)
+            r = agreement(kin.t_s[seen], video_acc[seen], imu.t_s, imu_acc)
+            check = "" if np.isnan(r) else f", agreement r = {r:+.2f}"
+            ax.set_title(f"acceleration along the direction of travel{check}", fontsize=9, loc="left")
 
     def refresh(self) -> None:
         """Rebuild plots and player from the app's current data. Cheap enough to call on every change."""
@@ -450,36 +465,37 @@ class AnalysisTab:
 
         if kin is not None and track is not None:
             u = kin.unit
-            self.ax_pos.plot(track.t_s, track.x_px * (kin.m_per_px or 1.0), ".", markersize=2, color="#9db4c0")
-            self.ax_pos.plot(kin.t_s, kin.x, label="x", linewidth=1.1)
-            self.ax_pos.plot(kin.t_s, kin.y, label="y (down)", linewidth=1.1)
+            x_seen, _ = sled_frame_xy(track, travel_sign(track, self.app.sync))
+            self.ax_pos.plot(track.t_s, x_seen * (kin.m_per_px or 1.0), ".", markersize=2, color="#9db4c0")
+            self.ax_pos.plot(kin.t_s, kin.x, label="x (travel)", linewidth=1.1)
+            self.ax_pos.plot(kin.t_s, kin.y, label="y (up)", linewidth=1.1)
             shade_lost(self.ax_pos, track)
             shade_lost(self.ax_speed, track, label=False)
             self.ax_pos.legend(loc="upper right", ncol=3, fontsize=8)
-            self.ax_pos.set_ylabel(f"marker [{u}]")
-            self.ax_speed.plot(kin.t_s, kin.speed, color="#005f73", linewidth=1.1)
-            self.ax_speed.set_ylabel(f"speed [{u}/s]")
+            self.ax_pos.set_ylabel(f"position\n[{u}]")
+            # Velocity only where the marker was seen: in a long gap it would be a guess.
+            velocity = np.where(_seen_on_grid(track, kin.t_s), kin.vx, np.nan)
+            self.ax_speed.plot(kin.t_s, velocity, color="#005f73", linewidth=1.1)
+            self.ax_speed.axhline(0, color="#999", linewidth=0.6)
+            self.ax_speed.set_ylabel(f"velocity x\n[{u}/s]")
         else:
             self._placeholder(self.ax_pos, self._kin_error or "no video data")
             self._placeholder(self.ax_speed, "")
 
-        if imu is not None:
-            if self.ax_acc is not None:
-                lin = linear_acc_xz(imu, self._pitch(imu))
-                self.ax_acc.plot(imu.t_s, lin[:, 0], label="x", linewidth=0.9)
-                self.ax_acc.plot(imu.t_s, lin[:, 1], label="z", linewidth=0.9)
-                self.ax_acc.legend(loc="upper right", ncol=2, fontsize=8)
-                self.ax_acc.set_ylabel("lin. acc x-z\n[m/s^2]")
-            self.ax_alpha.plot(imu.t_s, self._pitch(imu), color="#005f73", linewidth=1.0)
-            raw_and_trend(self.ax_omega, imu.t_s, imu.gyr[:, 1] - gyro_bias(imu), "#ae2012", "omega",
-                          fit_trend=True)
-            self.ax_alpha.set_ylabel("alpha [deg]")
-            self.ax_omega.set_ylabel(f"omega [{imu.gyr_unit}]")
-        else:
-            self._placeholder(self.ax_alpha, "no IMU data")
-            self._placeholder(self.ax_omega, "")
-        if self.ax_val is not None:
-            self._plot_validation(imu)
+        self._plot_acceleration(imu)
+        for ax in (self.ax_pos, self.ax_speed, self.ax_acc):
+            ax.relim()                        # fit y to the new data (e.g. after px -> m)
+            ax.autoscale_view(scalex=False)
+        if self.ax_alpha is not None:
+            if imu is not None:
+                self.ax_alpha.plot(imu.t_s, self._pitch(imu), color="#005f73", linewidth=1.0)
+                raw_and_trend(self.ax_omega, imu.t_s, imu.gyr[:, 1] - gyro_bias(imu), "#ae2012", "omega",
+                              fit_trend=True)
+                self.ax_alpha.set_ylabel("alpha [deg]")
+                self.ax_omega.set_ylabel(f"omega [{imu.gyr_unit}]")
+            else:
+                self._placeholder(self.ax_alpha, "no IMU data")
+                self._placeholder(self.ax_omega, "")
 
         all_axes = self._shown_axes()
         if self.app.sync is not None:
@@ -509,3 +525,23 @@ class AnalysisTab:
                               "(valid near the marker plane, motion parallel to the image).")
         else:
             self.info_var.set("")
+
+
+def _seen_on_grid(track, t_grid: np.ndarray) -> np.ndarray:
+    """True on the even grid where the marker was seen or only briefly lost (<= MAX_GAP_FRAMES)."""
+    lost = ~track.found
+    long_gap = np.zeros(len(lost), bool)
+    k = 0
+    while k < len(lost):
+        if lost[k]:
+            end = k
+            while end < len(lost) and lost[end]:
+                end += 1
+            if end - k > MAX_GAP_FRAMES:
+                long_gap[k:end] = True
+            k = end
+        else:
+            k += 1
+    index = np.clip(np.searchsorted(track.t_s, t_grid), 0, len(track.t_s) - 1)
+    return ~long_gap[index]
+

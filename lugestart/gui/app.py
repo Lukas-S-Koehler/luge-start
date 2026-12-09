@@ -41,7 +41,8 @@ from ..record.imu_recorder import DEFAULT_IMU_ADDRESS, RECORDING_RATE_HZ, ImuRec
 from ..record.webcam import preview_camera, record_webcam
 from ..sync.marks import AUTO, auto_marks
 from ..sync.estimate import check_sync, estimate_offset, manual_sync, shift_imu
-from ..sync.xcorr import xcorr_sync
+from ..sync.xcorr import forward_axis, travel_sign, xcorr_sync
+from ..analysis.kinematics import sled_frame_xy
 from ..sync.events import (find_event_imu, find_event_video,
                            find_still_event_imu, find_still_event_video)
 from .analysis import AnalysisTab
@@ -906,9 +907,10 @@ class App:
         else:
             xcorr_note = f"acceleration correlation {xsync.quality}: {xsync.note}"
         if xsync is not None and xsync.quality == "good":
-            if xsync.imu_forward[-1] in "xy" and xsync.imu_forward != "+x":
-                # Turn the IMU into the sled frame (forward = x), so M1 shows the right plane.
-                rotation = sled_rotation(xsync.imu_forward)
+            forward = forward_axis(xsync)        # IMU axis pointing in the direction of travel
+            if forward[-1] in "xy" and forward != "+x":
+                # Turn the IMU into the sled frame (x = direction of travel), so M1 shows the right plane.
+                rotation = sled_rotation(forward)
                 self.imu = to_sled_frame(self.imu, rotation)
                 self.imu_to_sled = rotation @ self.imu_to_sled
             self.sync = dataclasses.replace(xsync, imu_to_sled=self.imu_to_sled.tolist())
@@ -916,7 +918,7 @@ class App:
             self._apply_auto_marks()
             self.set_status(f"Synchronised by acceleration correlation: IMU shifted by "
                             f"{self.sync.offset_s:+.3f} s ({self.sync.note}). "
-                            f"IMU shown in the sled frame (sensor {xsync.imu_forward} = forward).")
+                            f"IMU shown in the sled frame (sensor {forward} = direction of travel).")
             self.redraw()
             return
         # 2nd choice: the lecturers' event method (max extension), then still phases.
@@ -1107,11 +1109,13 @@ class App:
             self.ax_lin.text(0.5, 0.5, "no IMU data", ha="center", va="center", transform=self.ax_lin.transAxes)
 
         if self.track is not None:
-            self.ax_marker.plot(self.track.t_s, self.track.x_px, label="x", linewidth=0.9)
-            self.ax_marker.plot(self.track.t_s, self.track.y_px, label="y", linewidth=0.9)
+            # Same axes as the IMU: x = direction of travel, y = up (kinematics.sled_frame_xy).
+            x_fwd, y_up = sled_frame_xy(self.track, travel_sign(self.track, self.sync))
+            self.ax_marker.plot(self.track.t_s, x_fwd, label="x (travel)", linewidth=0.9)
+            self.ax_marker.plot(self.track.t_s, y_up, label="y (up)", linewidth=0.9)
             shade_lost(self.ax_marker, self.track)
-            self.ax_marker.legend(loc="lower right", ncol=3, fontsize=7)
-            _plot_caption(self.ax_marker, "M2  marker in the image (y down)")
+            self.ax_marker.legend(loc="lower left", ncol=3, fontsize=7)
+            _plot_caption(self.ax_marker, "M2  marker position from its start")
         else:
             self.ax_marker.text(0.5, 0.5, "no video data", ha="center", va="center",
                                 transform=self.ax_marker.transAxes)
@@ -1119,7 +1123,7 @@ class App:
         self._draw_marks()
         self._update_info()
         self._update_buttons()
-        self.ax_marker.set_ylabel("marker\n[px]", fontsize=9)
+        self.ax_marker.set_ylabel("position\n[px]", fontsize=9)
         for ax in self._imu_axes() + [self.ax_marker]:
             ax.tick_params(labelsize=8)
         for ax in self._imu_axes():

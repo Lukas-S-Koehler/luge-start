@@ -1,3 +1,4 @@
+import dataclasses
 """Acceleration-correlation sync (sync/xcorr.py) on synthetic data built like
 the official takes: the sled rocks, then pushes out of the frame (marker lost),
 the IMU sees the forward acceleration on -y plus wheel vibration."""
@@ -93,3 +94,21 @@ def test_max_extension_is_last_turn_before_the_push():
     t_ext = max_extension_s(_track())
     # x(t) peaks every 2.8 s (first at 0.7 s, growing amplitude); the last peak before the push at 7 s
     assert t_ext == pytest.approx(0.7 + 2 * 2.8, abs=0.15)
+
+
+def test_forward_axis_follows_direction_of_travel():
+    from lugestart.sync.xcorr import forward_axis
+    from lugestart.models import Event, SyncResult
+    base = SyncResult(offset_s=0.0, video_event=Event(0, "v"), imu_event=Event(0, "i"), imu_forward="-y")
+    assert forward_axis(base) == "-y"                                   # travel to larger image x
+    assert forward_axis(dataclasses.replace(base, forward_sign=-1)) == "+y"   # travel to smaller x
+
+
+def test_sled_frame_xy_flips_to_travel_and_up():
+    from lugestart.analysis.kinematics import sled_frame_xy
+    t = np.arange(5) / 30.0
+    track = MarkerTrack(t_s=t, x_px=np.array([np.nan, 500, 480, 450, 400.0]),
+                        y_px=np.array([np.nan, 300, 290, 300, 310.0]), fps=30.0, source="")
+    x, y = sled_frame_xy(track, forward_sign=-1)
+    assert np.isnan(x[0]) and x[1] == 0 and x[4] == 100      # moving left = travelling forward
+    assert y[2] == 10                                        # image y up by 10 px = +10 up

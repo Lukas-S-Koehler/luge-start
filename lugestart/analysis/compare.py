@@ -15,6 +15,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..sync.xcorr import travel_sign
 from ..imu.processing import linear_acc_xz, lowpass, pitch_deg
 from ..models import ImuRecording, MarkerTrack, SyncResult
 from ..sync.estimate import shift_imu
@@ -41,7 +42,7 @@ def make_take(name: str, track: MarkerTrack | None, imu: ImuRecording | None, sy
     kin = None
     if track is not None:
         try:
-            kin = kinematics(track, marker_size_mm)
+            kin = kinematics(track, marker_size_mm, forward_sign=travel_sign(track, sync))
         except ValueError:
             kin = None
     shifted = shift_imu(imu, sync) if (imu is not None and sync is not None) else imu

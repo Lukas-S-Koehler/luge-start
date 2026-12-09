@@ -29,18 +29,18 @@ Key facts to have ready (from the 10 official takes, 2026-12-09): sync offset -0
 ### Clip 3: Measurement tab, open a real take: M2 (1:20-2:20)
 - Click **Open recording...**, choose `official_15` (raw recording; tracking runs, about 15 s; you can cut the waiting).
 - Point at the info line: video 15 s, 30 fps, marker found in 73 % of frames, IMU 17 s at 120 Hz.
-- Point at the bottom plot: marker x and y in pixels. Point at a grey band.
-- Say: "Requirement M2: the camera and marker. Each frame is searched for ArUco marker 42; around the last position first, the whole image after a loss. x and y are in pixels. Grey bands are frames where the marker was lost: in the fastest part of the push the marker is blurred. We show that instead of inventing data."
+- Point at the bottom plot: marker x and y. Point at a grey band.
+- Say: "Requirement M2: the camera and marker. Each frame is searched for ArUco marker 42; around the last position first, the whole image after a loss. We use one coordinate system for camera and IMU: x is the direction of travel, set by the final push, and up is positive. The image's own axes, x to the right and y down, are flipped to match, so x here is the sled's forward position from its start and y is up, the same as the IMU's z. Maximum extension is the lowest point of x before the push. Units are pixels, or metres once the marker size is entered. Grey bands are frames where the marker was lost: in the fastest part of the push the marker is blurred. We show that instead of inventing data."
 
 ### Clip 4: IMU, M1 (2:20-3:20)
 - Point at the top plot (a x-z), then alpha/omega.
-- Say: "Requirement M1: the IMU. Top: the sled acceleration forward and up, gravity removed. Pale is raw, bold is low-passed at 3 Hz: the raw signal is full of wheel vibration. Then alpha, the pitch angle of the sled, and omega, the pitch rate, each in its own plot. Alpha comes from a complementary filter: the gyroscope for fast changes, the accelerometer for the long-term tilt. We learned that the accelerometer mistakes forward acceleration for tilt, so the filter trusts the gyro over a whole rocking cycle. The IMU sits on the sprung seat, so alpha is the tilt of the seat: about minus twelve degrees at rest (how it is mounted), plus about half a degree while the rider rocks; the IMU is mounted so that its minus-y axis points forward, and the app detects that automatically."
+- Say: "Requirement M1: the IMU. Top: the sled acceleration forward and up, gravity removed. Pale is raw, bold is low-passed at 3 Hz: the raw signal is full of wheel vibration. Then alpha, the pitch angle of the sled, and omega, the pitch rate, each in its own plot. Alpha comes from a complementary filter: the gyroscope for fast changes, the accelerometer for the long-term tilt. We learned that the accelerometer mistakes forward acceleration for tilt, so the filter trusts the gyro over a whole rocking cycle. The IMU sits on the sprung seat, so alpha is the tilt of the seat: about minus twelve degrees at rest (how it is mounted), plus about half a degree while the rider rocks; the IMU is mounted with a sideways axis along the sled, and the app turns its data into the same x-forward, z-up system automatically."
 - Optional: open Advanced, tick "show raw IMU axes" for 3 s, untick.
 
 ### Clip 5: Synchronise: M3 + M4 (3:20-4:50), the most important clip
 - Click **Synchronise**. Pause on the green badge and the status line (offset about -0.08 s, acceleration correlation, -acc_y, r = 1.00).
 - Point at the dashed line "max extension" in all three plots: the furthest point back before the push.
-- Analysis tab > Advanced > tick "more plots": show the sync check (marker vs IMU acceleration on top of each other). Untick again.
+- Analysis tab: point at the bottom plot, "acceleration along the direction of travel": video (marker) and IMU on top of each other, agreement r = 0.93 for official_15. This is the visible proof of the sync.
 - Say: "Requirement M3. The camera and the IMU have their own clocks, so there is an unknown time offset. The video gives the sled acceleration when we differentiate marker x twice; the IMU measures the same acceleration. We low-pass both at 2 Hz and search the time shift with the highest correlation. It is a pure time shift: the curves are not changed, only moved. It needs only the rocking phase, so it works although the marker is lost in the push. On all ten official takes the result was good, correlation above 0.95, offsets around minus 0.1 seconds. The dashed line marks maximum extension, the turning point before the push, in both signals. If the correlation is doubtful, the app falls back to an event method and to manual sync."
 - Then 10 s: click **Manual sync**, show the instruction, cancel or click the two landmarks. Say: "Manual sync is the fallback."
 - Say (M4): "Requirement M4: this measurement tab shows all synchronised signals on one time axis, the video clock."
@@ -71,7 +71,7 @@ Key facts to have ready (from the 10 official takes, 2026-12-09): sync offset -0
 
 ### Clip 9: Limits and next steps (8:20-9:00)
 - Show the grey band in the marker plot again.
-- Say: "Limits: in the fastest part of the push the marker is blurred and lost; the speed in the grey band is interpolated. A camera with a shorter exposure, or filling the gap with the synchronised IMU, would fix that. Positions are in pixels unless the marker size is entered. Pose estimation, O6, is not implemented. All third-party code is referenced in the repo and AI use is documented."
+- Say: "Limits: in the fastest part of the push the marker is blurred and lost; inside the grey band we do not draw velocity or acceleration from the video; the IMU covers the push. A camera with a shorter exposure, or filling the gap with the synchronised IMU, would fix that. Positions are in pixels unless the marker size is entered. Pose estimation, O6, is not implemented. All third-party code is referenced in the repo and AI use is documented."
 
 ### Clip 10 (optional, Windows): recording a new take (9:00-9:30)
 - Only with a Windows laptop, Python 3.10 and the Movella SDK: open "Record a new take", show the camera preview and the IMU connection.

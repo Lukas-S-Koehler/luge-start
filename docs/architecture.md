@@ -30,7 +30,7 @@ GUI (gui/app.py)
 | `sync/events.py`, `sync/estimate.py` | Event method, manual sync, shift | M3 |
 | `imu/processing.py` | Sled frame, pitch (complementary filter), gravity removal, zero-phase low-pass | M1 |
 | `sync/marks.py` | Automatic landmarks | O3 |
-| `analysis/kinematics.py` | Smoothed position, speed, acceleration of the marker; optional metres | O4 |
+| `analysis/kinematics.py` | Marker in the sled frame (x = direction of travel, y = up), smoothed position, velocity, acceleration; optional metres | M2, O4 |
 | `analysis/summary.py` | Start summary: rocking phase, pull-back, push from the IMU | O4 |
 | `analysis/compare.py` | Two starts aligned on max extension | O4 |
 | `io/bundle.py` | Save / open one folder per recording | O2, O4 |

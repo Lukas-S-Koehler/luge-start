@@ -104,6 +104,8 @@ def load_bundle(folder: str) -> Recording:
             d = json.load(f)
         d["video_event"], d["imu_event"] = Event(**d["video_event"]), Event(**d["imu_event"])
         sync = SyncResult(**d)
+        if "forward_sign" not in d and sync.imu_forward and track is not None:
+            sync = _upgrade_direction(sync, track)
 
     annotations = []
     ann_path = os.path.join(folder, "annotations.json")
@@ -116,3 +118,15 @@ def load_bundle(folder: str) -> Recording:
         imu = to_sled_frame(imu, sync.imu_to_sled)     # raw file stays raw; the sled frame is derived
     return Recording(name=meta.get("name", os.path.basename(folder)), video_path=video, imu_path=imu_path,
                      imu=imu, track=track, sync=sync, annotations=annotations, meta=meta)
+
+
+def _upgrade_direction(sync: SyncResult, track: MarkerTrack) -> SyncResult:
+    """Bundles saved before 2026-12-09 evening have the IMU x along image +x, not along the
+    direction of travel. Add the direction and turn the sled frame by 180 deg if needed."""
+    from ..sync.xcorr import push_direction        # local import: io must not depend on sync at load
+    sign = push_direction(track) or 1
+    rotation = sync.imu_to_sled
+    if sign < 0 and rotation is not None:
+        rotation = (np.diag([-1.0, -1.0, 1.0]) @ np.asarray(rotation, float)).tolist()
+    return dataclasses.replace(sync, forward_sign=sign, imu_to_sled=rotation)
+
