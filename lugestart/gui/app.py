@@ -49,7 +49,6 @@ from ..sync.events import (find_event_imu, find_event_video,
 from .analysis import AnalysisTab
 from .plotting import (COLOUR, draw_lines, legend, draw_phase_strip, fit_limits, plot_signal, shade_lost, shade_phases,
                        start_phases, style_axis, sync_badge)
-from .sketch import FrameSketch
 from .video_panel import VideoPanel
 from ..vision.tracker import DEFAULT_MARKER_ID, find_marker_centre, make_detector, track_marker
 
@@ -281,8 +280,6 @@ class App:
         self.body.pack(fill="both", expand=True)
         self.video_panel = VideoPanel(self.body, self.window, lambda: self.track, self._on_video_cursor)
         self.video_panel.frame.pack(side="left", fill="y", padx=(0, 6))
-        self.sketch = FrameSketch(self.video_panel.frame)
-        self.sketch.widget.pack(side="bottom", padx=4, pady=(6, 4))
         self._cursor_lines: list = []
         self.figure = Figure(figsize=(10, 7.5))
         self._build_axes()
@@ -1160,8 +1157,6 @@ class App:
         t = self.video_panel.cursor_s
         self._cursor_lines = ([ax.axvline(t, color=COLOUR["cursor"], linewidth=1.2, zorder=5)
                                for ax in self._plot_axes()] if self.track is not None else [])
-        self.sketch.refresh(travel_sign(self.track, self.sync) if self.track is not None else None,
-                            forward_axis(self.sync) if (self.sync is not None and self.sync.imu_forward) else None)
         self.canvas.draw_idle()
         self.analysis.refresh()
 

@@ -29,7 +29,7 @@ Key facts to have ready (from the 10 official takes, 2026-12-09): sync offset -0
 ### Clip 3: Measurement tab, open a real take: M2 (1:20-2:20)
 - Click **Open recording...**, choose `official_15` (raw recording; tracking runs, about 15 s; you can cut the waiting).
 - Point at the info line: video 15 s, 30 fps, marker found in 73 % of frames, IMU 17 s at 120 Hz.
-- Point at the coordinate sketch under the video (drawn as the camera sees it: the sled travels to the left), then at the M2 plot: marker x and z in metres. Point at a hatched band.
+- Point at the M2 plot: marker x (direction of travel; the sled moves to the left in the video) and z (up) in metres. Point at a hatched band.
 - Say: "Requirement M2: the camera and marker. Each frame is searched for ArUco marker 42; around the last position first, the whole image after a loss. We use one coordinate system for camera and IMU: x is the direction of travel, set by the final push, and up is positive. The image's own axes, x to the right and y down, are flipped to match, so x here is the sled's forward position from its start and z is up, the same as the IMU's z. z stays flat: the floor is level, it moves less than a centimetre. Maximum extension is the lowest point of x before the push. The marker is 150 millimetres, about 56 pixels in the image, which gives the scale in the plot title: about 2.7 millimetres per pixel, so positions are in metres. Hatched bands are frames where the marker was lost: in the fastest part of the push the marker is blurred. We show that instead of inventing data."
 
 ### Clip 4: IMU, M1 (2:20-3:20)
