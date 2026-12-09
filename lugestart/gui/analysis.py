@@ -26,6 +26,7 @@ from matplotlib.figure import Figure
 
 from ..analysis.compare import make_take
 from ..analysis.kinematics import Kinematics, agreement, kinematics
+from ..analysis.summary import start_summary
 from .plotting import raw_and_trend, shade_lost
 from ..imu.processing import linear_acc_xz, lowpass, pitch_deg
 from ..models import Annotation
@@ -134,6 +135,10 @@ class AnalysisTab:
 
         self.info_var = tk.StringVar(value="")
         ttk.Label(left, textvariable=self.info_var, wraplength=VIDEO_WIDTH_PX, justify="left").pack(anchor="w", pady=6)
+        summary = ttk.LabelFrame(left, text="Start summary (video + IMU)")
+        summary.pack(fill="x", pady=(0, 4))
+        self.summary_var = tk.StringVar(value="Synchronise a recording to see the key numbers of the start.")
+        ttk.Label(summary, textvariable=self.summary_var, font=("Courier", 11), justify="left").pack(anchor="w", padx=4, pady=4)
 
         self.figure = Figure(figsize=(5.5, 7), tight_layout=True)
         self._build_axes()
@@ -377,6 +382,19 @@ class AnalysisTab:
             raw = linear_acc_xz(imu, pitch)[:, 0 if axis == "x" else 1]
         return lowpass(raw, imu.t_s, IMU_LOWPASS_HZ)
 
+    def _update_summary(self) -> None:
+        """Key numbers of the start (analysis/summary.py); the IMU part needs a sync."""
+        app = self.app
+        if app.track is None:
+            self.summary_var.set("Synchronise a recording to see the key numbers of the start.")
+            return
+        imu = app.imu_shifted if app.sync is not None else None
+        result = start_summary(app.track, imu, app.annotations, self.kin.m_per_px if self.kin else None)
+        text = result.text() or "No landmarks yet: press Synchronise in the Measurement tab."
+        if app.sync is None:
+            text += "\n(IMU numbers appear after Synchronise.)"
+        self.summary_var.set(text)
+
     def _update_badge(self) -> None:
         sync = self.app.sync
         if sync is None:
@@ -480,6 +498,7 @@ class AnalysisTab:
 
         self._cursor_lines = [ax.axvline(self.cursor_s, color=CURSOR_COLOUR, linewidth=1.2) for ax in all_axes]
         self._shown_index = -1
+        self._update_summary()
         self._set_cursor(self.cursor_s)
 
         if self.reader is None and self.app.track is not None:

@@ -115,8 +115,11 @@ def xcorr_sync(track: MarkerTrack, imu: ImuRecording, axis: str = "auto", sign: 
         if np.all(np.isnan(corr)):
             continue
         k = int(np.nanargmax(corr))
-        far = np.abs(lags - lags[k]) > PEAK_LOBE_S
-        second = float(np.nanmax(corr[far])) if np.any(far & ~np.isnan(corr)) else -1.0
+        # Margin: best peak minus the next-best *other* peak (the rocking repeats, so
+        # side peaks exist; a near-tie would mean the shift is ambiguous).
+        peaks, _ = find_peaks(np.nan_to_num(corr, nan=-1.0))
+        others = [corr[p] for p in peaks if abs(lags[p] - lags[k]) > PEAK_LOBE_S]
+        second = float(max(others)) if others else -1.0
         results.append((float(corr[k]), float(lags[k]), float(corr[k]) - second, ax, sg))
     if not results:
         raise ValueError("video and IMU recordings do not overlap")

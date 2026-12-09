@@ -1,32 +1,21 @@
-﻿# Requirements tracker
+# Requirements tracker
 
-Single place for "where are we". Update at the end of every work session. Weights are the lecturers' (README and slides 03/04). A requirement counts as **done** only with evidence from a real recording, not from synthetic data alone.
+Weights are the lecturers' (course README and slides 03/04). Evidence is from the 10 official takes recorded with the official set-up (`official_1, 12-15` and `official_21-25`, 9 Dec 2026) unless noted; figures in `docs/results/` (`python tools/results_report.py data/ --out docs/results`).
 
-Status: `todo` / `wip` / `works on sample` / `works on fresh recording` (FAT-ready).
-**Understood by** = people who ticked it in `understanding-log.md` after answering the three questions.
+| ID | Requirement | Weight | Status | Where in the code | Evidence |
+|---|---|---|---|---|---|
+| M1 | IMU: starting movement, alpha and omega in x-z | 30 % | done | `io/imu_csv.py`, `imu/processing.py`, `gui/app.py` | Acceleration along the sled and up (gravity removed), pitch alpha (complementary filter, tau 5 s, gyro bias removed) and pitch rate omega, shown raw and as a 3 Hz trend; the IMU is rotated into the sled frame after the sync. `pitch_filter.png`; `tests/test_imu_processing.py`, `tests/test_imu.py` |
+| M2 | Camera and marker: starting movement x, y | 30 % | done | `vision/tracker.py`, `analysis/kinematics.py` | ArUco marker 42 tracked frame by frame (ROI search, re-detection after a loss); found in 35-73 % of frames: all of the rocking phase, lost in the blurred push and after the sled has left (`tracking_coverage.png`). Lost frames are shown as grey bands, never filled silently. `tests/test_video_tracking.py`, `tests/test_kinematics.py` |
+| M3 | Synchronise the two measurements | 9 % | done | `sync/xcorr.py` (first), `sync/events.py`, `sync/estimate.py` (fallbacks) | Acceleration correlation: all 10 takes GOOD, r 0.95-1.00, offsets -26 to -128 ms (`sync_all_takes.png`, `sync_summary.png`, `correlation_curve.png`). Landmark = max extension in both signals. Fallbacks: event method, manual sync. `tests/test_xcorr.py`, `tests/test_sync.py` |
+| M4 | GUI, measurement tab with synchronised signals | 9 % | done | `gui/app.py` | Three plots on the video clock (a x-z, alpha/omega, marker x/y), sync badge, landmarks, status line |
+| O1 | Synchronised video in the measurement tab | 8 % | done | `gui/video_panel.py` | Video panel next to the plots; orange cursor line in every plot; click a plot to jump |
+| O2 | Save button: video and signals in a unique form | 8 % / 6 % | done | `io/bundle.py` | Save bundle = one folder (video, IMU file, tracking, sync incl. IMU frame, marks, meta); reopened identically. `tests/test_bundle.py` |
+| O3 | Markers in the signals, saved with the data | 6 % | done | `sync/marks.py`, `gui/analysis.py` | Automatic landmarks (movement start, max extension, peak speed) plus add / rename / delete; saved in `annotations.json` |
+| O4 | Analysis tab: save, load, visualise | 8 % | done | `gui/analysis.py`, `analysis/compare.py`, `analysis/summary.py` | Open/save bundle, position, speed, alpha/omega, start summary (rocking phase, pull-back, push acceleration and speed gain from the IMU), Compare two starts aligned on max extension. `tests/test_compare.py`, `tests/test_summary.py` |
+| O5 | Video player: jump to a frame, vertical line in the signals | 8 % | done | `gui/analysis.py`, `vision/video.py` | Play (speeds), step, slider, click a plot or a marker to jump; cursor line in every plot; marker ring and trail on the video |
+| O6 | Pose estimation | 8 % | not done | | |
+| - | Quick Start with example data | - | done | `README.md`, `run.sh`, `run.bat`, `samples/` | Synthetic example in the repo; a real take as a bundle in the submission zip |
 
-| ID | Requirement | Weight | Owner | Status | Module | Evidence (file, date) | Understood by |
-|---|---|---|---|---|---|---|---|
-| M1 | IMU: starting movement alpha and omega in x-z (`[CONFIRM]` meaning) | 30 % | | works on fresh recording | `io/imu_csv.py`, `record/imu_recorder.py` | `tests/test_imu.py`; real recording via SDK, 120 Hz, 2026-11-11 (`data/test_recorder.csv`); 2026-12-09: official takes, IMU rotated into the sled frame (sensor -y forward) so alpha/omega are in the plane of motion | |
-| M2 | Camera and marker: starting movement x, y | 30 % | | wip | `vision/tracker.py` | synthetic video `tests/test_video_tracking.py`; real, 2026-11-26 audit: marker found in 9-85 % of frames across 9 recordings, tracking about 1 min per 15 s video. **`data/s2_1` (26 Nov, new protocol): found 93 %, 18 s for a 15 s clip (faster than real time)**; only gap is the final push (second 7), marker then at the right image edge | |
-| M3 | Synchronise the two measurements | 9 % | | works on fresh recording (10 of 10) | `sync/xcorr.py` (first), `sync/events.py`, `sync/estimate.py` (fallback) | 2026-12-09: acceleration correlation on all 10 official takes (official_1, 12-15, 21-25): GOOD, r 0.95-1.00, offset -0.03 to -0.13 s; old event method failed on all of 1, 12-15 (see decisions.md). `tests/test_xcorr.py` | |
-| M4 | GUI, measurement tab with synchronised signals | 9 % | | wip | `gui.py` | window loads IMU/video, records both, synchronises, plots; checked with synthetic data 2026-11-11 | |
-| O1 | Synchronised video in the measurement tab | 8 % | | works on fresh recording | `gui/video_panel.py`, `gui/app.py` | 2026-12-09: video panel left of the measurement plots, cursor line in all plots, click a plot to jump; checked on official_15 | |
-| O2 | Save button: video and signals in a unique form | 8 % or 6 % `[CONFIRM]` | | works on sample | `io/bundle.py`, `gui/app.py` | Save bundle writes one folder (video, IMU, tracking, sync, marks); saved and reopened in the GUI 2026-12-02 | |
-| O3 | Markers in the signals, saved with video and signals | 6 % | | done | `gui/analysis.py`, `io/bundle.py` | add/rename/delete at cursor, saved in annotations.json; smoke-tested | |
-| O4 | Analysis tab: save, load, visualise measurements | 8 % | | partial | `gui/analysis.py`, `io/bundle.py` | plots, open/save bundle, compare window (two bundles, aligned on sync landmark) | |
-| O5 | Video player: jump to frame, vertical line in signals | 8 % | | done | `gui/analysis.py` | slider, play, step, click a plot; smoke-tested | |
-| O6 | Pose estimation in the analysis tab | 8 % | | todo | new `pose.py` | | |
-| O7 | Own idea (agree with the lecturers first) | `[CONFIRM]` | | none | | | |
-
-Must-haves total 78 %. Optionals add 46 % (README weights) so the total exceeds 100 %; whether it is capped is `[CONFIRM]`.
-
-## Open questions for the lecturers (they are the client)
-Ask in one go, in class or by email; file the answers here with date.
-1. What does "alpha_x-z, omega_x-z" mean exactly (acceleration or angle, rates, which axes), and how is the 30 % for each measurement judged: accuracy, plausibility of the curves, robustness?
-2. Are the optional weights capped at 100 % in total? Save button: 8 % (README) or 6 % (slide 16)?
-3. Submission (video + code + Quick Start, announced 26 Nov): deadline in Sakai? Is the repo link enough, or also a zip? Which Python/OS will they run on? Will they provide their own video/IMU data besides ours?
-4. Is an Xsens DOT and real luge-start data available to us before the deadline, or do we only demo self-made tests?
-5. What AI-use documentation do you expect for this course (Academic Walkthrough rules)?
-6. Is pose estimation allowed with a ready-made library (e.g. MediaPipe) as long as we reference it?
-
+## Open points (asked of the lecturers, no answer filed)
+- Exact meaning of "alpha_x-z, omega_x-z": we use pitch angle and pitch rate in the x-z plane of the sled plus the x-z acceleration.
+- Whether the optional weights are capped at 100 %.

@@ -7,6 +7,6 @@ Act as the two lecturers at the Factory Acceptance Test (one plays the coach, on
 
 - Read the current code and `docs/decisions.md` first; ask about what is actually implemented, not about what is planned.
 - Ask one question at a time. Mix: how does it work, what happens if X fails, why did you choose Y, what would you change for live use, which part did AI write and how did you check it.
-- Use `docs/submission-checklist.md` question list as a seed, but make questions specific to the code.
+- Use `docs/archive/submission-checklist.md` question list as a seed, but make questions specific to the code.
 - After each answer: say right or wrong, give the correct short version, move on. Keep a tally.
-- At the end: score, the three weakest topics, and what to re-read. Suggest updating `docs/understanding-log.md` (the person does it).
+- At the end: score, the three weakest topics, and what to re-read. Suggest updating their own notes (the person does it).

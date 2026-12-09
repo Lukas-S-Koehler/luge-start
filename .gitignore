@@ -36,3 +36,4 @@ Thumbs.db
 # The committed example bundle (synthetic, no people in it)
 !samples/
 !samples/**
+docs/results/cache.pkl

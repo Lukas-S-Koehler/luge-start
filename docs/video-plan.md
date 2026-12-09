@@ -1,10 +1,11 @@
 # Submission video: detailed plan and script (2026-12-09)
 
-Due on Sakai **Thu 10.12.2026, 23:59** (resubmissions until 20.12.2026, 23:59). No length is given `[CONFIRM]`; aim for **7-9 minutes**. The graders score each requirement from this video, so **every requirement gets its own moment, named on screen and in words** ("This is requirement M3, synchronisation").
+Due on Sakai **Thu 10.12.2026, 23:59** (resubmissions until 20.12.2026, 23:59). No length is given `[CONFIRM]`; aim for **8-10 minutes**. The graders score each requirement from this video, so **every requirement gets its own moment, named on screen and in words** ("This is requirement M3, synchronisation").
 
 ## 0. Before recording (30 min)
 1. `git checkout submission && git pull`, start the app with `./run.sh` (or `.venv/bin/python main.py`).
 2. Prepare bundles so nothing waits on tracking during the recording: open `data/official_15` (Open recording...), press Synchronise, **Save bundle** as `official_15`. Same for `official_22` (for Compare). Close the app.
+   Also run `python tools/results_report.py data/ --out docs/results --example official_15` once (about 10 min the first time, cached after) and open the PNGs in Preview, ready for Clip 8b.
 3. macOS: System Settings > Privacy & Security: allow OBS for Screen Recording and Microphone. Turn on Do Not Disturb. Hide the Dock and desktop icons. Close other windows.
 4. OBS: Settings > Video: base and output 1920x1080, 30 fps. Output: recording format MP4 (or MKV, then File > Remux to MP4), quality "High". Audio: your microphone; record 5 s and listen (no echo, no noise).
 5. OBS scene "App": macOS Screen Capture of the app window only (no notifications). Scene "Talk" (optional): webcam + title slide for intro and outro.
@@ -51,6 +52,8 @@ Key facts to have ready (from the 10 official takes, 2026-12-09): sync offset -0
 ### Clip 6: Analysis tab: O5 (5:20-6:00)
 - Switch to **Analysis**. Press **Play** for 3-4 s, then drag the slider, then **<** / **>** frame steps, then click in a plot to jump.
 - Say: "Optional O5: the full video player in the analysis tab. The cursor line moves through all plots with the video frame; play at different speeds, step frame by frame, drag, click a plot or a marker in the list to jump. The ring and trail on the video show the tracked marker." (Click the max-extension marker in the list.)
+- Scroll to the **Start summary (video + IMU)** box under the plots. Point at three lines: max extension time, pull-back distance, push peak acceleration and speed gained.
+- Say: "The start summary turns the synchronised data into coach numbers: when the athlete reached maximum extension, how far back they pulled, and, from the IMU, how hard and how much faster the final push made the sled. For this take the push peaks at about 1.9 m/s squared and adds about 1.4 m/s in 1.1 s."
 
 ### Clip 7: Markers: O3 (6:00-6:40)
 - Show the marker list (movement start, max extension, peak speed: set automatically). Move the cursor to the first push, **Add at cursor**, name it "1st push". **Rename** one, **Delete** one.
@@ -62,15 +65,19 @@ Key facts to have ready (from the 10 official takes, 2026-12-09): sync offset -0
 - **Compare...** with `official_22`: two starts overlaid, aligned on max extension.
 - Say: "Optional O2: one save button writes video, signals, sync and markers into one folder, one unique form. O4: the analysis tab loads saved measurements and visualises them; Compare overlays two starts aligned on maximum extension, so a coach can compare attempts."
 
-### Clip 9: Limits and next steps (7:40-8:20)
+### Clip 8b: Does the sync work on every take? (7:40-8:20)
+- Show `docs/results/sync_all_takes.png` (all 10 takes, video and IMU acceleration overlaid after the shift), then `sync_summary.png` (offset and correlation per take), then `correlation_curve.png` for official_15. Optional: `pitch_filter.png` when someone asks about alpha, `tracking_coverage.png` when talking about the grey band.
+- Say: "We ran the same sync on all ten official takes with one script, tools/results_report.py. Every take synchronises with a correlation between 0.95 and 0.998, and the offsets lie between 26 and 128 milliseconds. The correlation curve has one clear peak, so the shift is not ambiguous. Anyone can reproduce these figures from the repo."
+
+### Clip 9: Limits and next steps (8:20-9:00)
 - Show the grey band in the marker plot again.
 - Say: "Limits: in the fastest part of the push the marker is blurred and lost; the speed in the grey band is interpolated. A camera with a shorter exposure, or filling the gap with the synchronised IMU, would fix that. Positions are in pixels unless the marker size is entered. Pose estimation, O6, is not implemented. All third-party code is referenced in the repo and AI use is documented."
 
-### Clip 10 (optional, Windows): recording a new take (8:20-8:50)
+### Clip 10 (optional, Windows): recording a new take (9:00-9:30)
 - Only with a Windows laptop, Python 3.10 and the Movella SDK: open "Record a new take", show the camera preview and the IMU connection.
 - Say: "The app can also record a new take: webcam and Xsens DOT together; analysis runs on any computer."
 
-### Clip 11: Outro (8:50-9:00)
+### Clip 11: Outro (9:30-9:40)
 - Show the GitHub page and README Quick Start. Say the repo link.
 
 ## 2. Requirement coverage check (tick while watching the final video)
@@ -85,11 +92,14 @@ Key facts to have ready (from the 10 official takes, 2026-12-09): sync offset -0
 | O3 markers | Clip 7 | [ ] |
 | O4 analysis tab save/load/visualise | Clip 8 | [ ] |
 | O5 video player + vertical line | Clip 6 | [ ] |
+| Results on all takes | Clip 8b | [ ] |
+| Start summary | Clip 6 | [ ] |
 | O6 pose | Clip 9 (not done, said so) | [ ] |
 | Quick Start | Clip 2 | [ ] |
 
 ## 3. Submission
 1. Watch the joined video once at full screen: readable, audible, every row above ticked. Export 1080p MP4 (iMovie: Share > File, 1080p, quality High). If the file is too big for Sakai, use 720p.
-2. Make the repo public (GitHub > Settings > General > Danger Zone > Change visibility). The start photo and the Xsens manual are removed from the `submission` branch, but they are **still in the git history**; see the decision in the project thread before going public.
-3. Zip: `git archive -o luge-start.zip submission`, plus the saved bundle `official_15` as example data (`zip -r luge-start-example-official_15.zip official_15`).
-4. Sakai "Hand in your Project": upload the video and the zip(s), paste the repo link, name the branch (`submission`, or merge it into `main` first so the link opens on the right code).
+2. Merge `submission` into `main` on GitHub (Pull request > Merge), so the repo link opens on the final code.
+3. Make the repo public (GitHub > Settings > General > Danger Zone > Change visibility). Agreed: public as it is, history included.
+4. Zips: `git archive -o luge-start.zip main` (code backup) and the saved bundle as example data: `zip -r luge-start-example-official_15.zip official_15`. Check the README Quick Start with that zip on a clean folder once.
+5. Sakai "Hand in your Project": upload the video and both zips, paste the repo link. Resubmissions are possible until 20.12.2026 23:59 if anything needs fixing.

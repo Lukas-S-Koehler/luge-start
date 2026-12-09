@@ -1025,7 +1025,7 @@ class App:
         """M1: x-z acceleration (gravity removed) and angular rate omega; pitch alpha as an extra."""
         alpha = pitch_deg(imu)
         lin = linear_acc_xz(imu, alpha)
-        raw_and_trend(self.ax_lin, imu.t_s, lin[:, 0], "#1f77b4", "a_x (forward)")
+        raw_and_trend(self.ax_lin, imu.t_s, lin[:, 0], "#1f77b4", "a_x (along the sled)")
         raw_and_trend(self.ax_lin, imu.t_s, lin[:, 1], "#ff7f0e", "a_z (up)")
         self.ax_lin.legend(loc="upper right", ncol=2, fontsize=8, title="pale: raw, bold: 3 Hz low-pass",
                            title_fontsize=7)
