@@ -21,6 +21,8 @@ from ..models import MarkerTrack
 from ..vision.video import VideoReader, frame_index_at
 
 PANEL_WIDTH_PX = 360
+PANEL_HEIGHT_PX = 270          # placeholder size before a video is loaded (4:3)
+TIME_LABEL_CHARS = 34
 TICK_MS = 33
 
 
@@ -35,8 +37,12 @@ class VideoPanel:
         self._shown = -1
 
         self.frame = ttk.LabelFrame(parent, text="Synchronised video")
-        self.image_label = ttk.Label(self.frame, text="no video loaded", anchor="center",
-                                     width=40)
+        # Every widget here keeps a fixed size. If a label grows or shrinks (a longer time
+        # text, "marker lost" appearing), the panel changes width, the plots next to it are
+        # resized and redrawn on every frame and the whole tab shakes during playback.
+        self._blank = ImageTk.PhotoImage(Image.new("RGB", (PANEL_WIDTH_PX, PANEL_HEIGHT_PX), "#dddddd"))
+        self.image_label = ttk.Label(self.frame, image=self._blank, text="no video loaded",
+                                     compound="center", anchor="center")
         self.image_label.pack(padx=4, pady=4)
         row = ttk.Frame(self.frame)
         row.pack(fill="x", padx=4)
@@ -45,7 +51,8 @@ class VideoPanel:
         self.play_button.pack(side="left", padx=2)
         ttk.Button(row, text=">", width=3, command=lambda: self.step(1)).pack(side="left")
         self.time_var = tk.StringVar(value="")
-        ttk.Label(row, textvariable=self.time_var).pack(side="left", padx=6)
+        ttk.Label(self.frame, textvariable=self.time_var, width=TIME_LABEL_CHARS,
+                  font="TkFixedFont").pack(anchor="w", padx=4)
         self.slider_var = tk.DoubleVar(value=0.0)
         self.slider = ttk.Scale(self.frame, from_=0.0, to=1.0, variable=self.slider_var,
                                 command=self._on_slider)
@@ -66,9 +73,9 @@ class VideoPanel:
             try:
                 self.reader = VideoReader(source)
             except ValueError as err:
-                self.image_label.configure(image="", text=str(err))
+                self.image_label.configure(image=self._blank, text=str(err))
         if track is None:
-            self.image_label.configure(image="", text="no video loaded")
+            self.image_label.configure(image=self._blank, text="no video loaded")
             return
         t0, t1 = float(track.t_s[0]), float(track.t_s[-1])
         self.slider.configure(from_=t0, to=max(t1, t0 + 1e-3))
@@ -84,8 +91,8 @@ class VideoPanel:
         if not from_slider:
             self.slider_var.set(self.cursor_s)
         index = frame_index_at(track.t_s, self.cursor_s)
-        lost = "" if track.found[index] else "   marker lost"
-        self.time_var.set(f"t = {self.cursor_s:.2f} s   frame {index}{lost}")
+        lost = "" if track.found[index] else "marker lost"
+        self.time_var.set(f"t={self.cursor_s:6.2f} s  frame {index:4d}  {lost:<11}")
         self._show(index, track)
         if notify:
             self.on_cursor(self.cursor_s)
@@ -104,7 +111,7 @@ class VideoPanel:
             centre = (int(track.x_px[index] * scale), int(track.y_px[index] * scale))
             cv2.circle(image, centre, 12, (0, 200, 0), 2)
         self._photo = ImageTk.PhotoImage(Image.fromarray(cv2.cvtColor(image, cv2.COLOR_BGR2RGB)))
-        self.image_label.configure(image=self._photo, text="", width=0)
+        self.image_label.configure(image=self._photo, text="")
 
     def _on_slider(self, value: str) -> None:
         self._stop()

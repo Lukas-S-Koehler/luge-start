@@ -28,7 +28,7 @@ from ..analysis.compare import make_take
 from ..analysis.kinematics import Kinematics, agreement, kinematics
 from ..analysis.summary import start_summary
 from .plotting import raw_and_trend, shade_lost
-from ..imu.processing import linear_acc_xz, lowpass, pitch_deg
+from ..imu.processing import gyro_bias, linear_acc_xz, lowpass, pitch_deg
 from ..models import Annotation
 from .compare import CompareWindow
 from ..vision.video import VideoReader, frame_index_at
@@ -152,17 +152,18 @@ class AnalysisTab:
         "More plots" adds the IMU x-z acceleration and the marker-vs-IMU sync check."""
         self.figure.clear()
         more = self.more_plots_var.get()
-        rows = 5 if more else 3
+        rows = 6 if more else 4
         self.ax_pos = self.figure.add_subplot(rows, 1, 1)
         self.ax_speed = self.figure.add_subplot(rows, 1, 2, sharex=self.ax_pos)
         self.ax_alpha = self.figure.add_subplot(rows, 1, 3, sharex=self.ax_pos)
-        self.ax_acc = self.figure.add_subplot(rows, 1, 4, sharex=self.ax_pos) if more else None
-        self.ax_val = self.figure.add_subplot(rows, 1, 5, sharex=self.ax_pos) if more else None
-        self.ax_omega = self.ax_alpha.twinx()
+        self.ax_omega = self.figure.add_subplot(rows, 1, 4, sharex=self.ax_pos)   # own plot, no twin axis
+        self.ax_acc = self.figure.add_subplot(rows, 1, 5, sharex=self.ax_pos) if more else None
+        self.ax_val = self.figure.add_subplot(rows, 1, 6, sharex=self.ax_pos) if more else None
 
     def _shown_axes(self) -> list:
-        """The plots currently shown, top to bottom (without the omega twin axis)."""
-        return [ax for ax in (self.ax_pos, self.ax_speed, self.ax_alpha, self.ax_acc, self.ax_val) if ax is not None]
+        """The plots currently shown, top to bottom."""
+        return [ax for ax in (self.ax_pos, self.ax_speed, self.ax_alpha, self.ax_omega, self.ax_acc, self.ax_val)
+                if ax is not None]
 
     def _on_more_plots(self) -> None:
         self._build_axes()
@@ -443,10 +444,8 @@ class AnalysisTab:
         t0, t1 = self._time_range()
         self.slider.configure(from_=t0, to=max(t1, t0 + 1e-3))
 
-        for ax in self._shown_axes() + [self.ax_omega]:
+        for ax in self._shown_axes():
             ax.clear()
-        self.ax_omega.yaxis.set_label_position("right")   # clear() puts the twin axis back on the left
-        self.ax_omega.yaxis.tick_right()
         track, imu, kin = self.app.track, self.app.imu_shifted or self.app.imu, self.kin
 
         if kin is not None and track is not None:
@@ -472,11 +471,13 @@ class AnalysisTab:
                 self.ax_acc.legend(loc="upper right", ncol=2, fontsize=8)
                 self.ax_acc.set_ylabel("lin. acc x-z\n[m/s^2]")
             self.ax_alpha.plot(imu.t_s, self._pitch(imu), color="#005f73", linewidth=1.0)
-            raw_and_trend(self.ax_omega, imu.t_s, imu.gyr[:, 1], "#ae2012", "omega", fit_trend=True)
-            self.ax_alpha.set_ylabel("alpha [deg]", color="#005f73")
-            self.ax_omega.set_ylabel(f"omega [{imu.gyr_unit}]", color="#ae2012")
+            raw_and_trend(self.ax_omega, imu.t_s, imu.gyr[:, 1] - gyro_bias(imu), "#ae2012", "omega",
+                          fit_trend=True)
+            self.ax_alpha.set_ylabel("alpha [deg]")
+            self.ax_omega.set_ylabel(f"omega [{imu.gyr_unit}]")
         else:
             self._placeholder(self.ax_alpha, "no IMU data")
+            self._placeholder(self.ax_omega, "")
         if self.ax_val is not None:
             self._plot_validation(imu)
 

@@ -32,7 +32,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt                       # noqa: E402
 from scipy.integrate import cumulative_trapezoid      # noqa: E402
 
-from lugestart.imu.processing import pitch_deg, sled_rotation, to_sled_frame   # noqa: E402
+from lugestart.imu.processing import gyro_bias, pitch_deg, sled_rotation, to_sled_frame   # noqa: E402
 from lugestart.io.imu_csv import load_imu             # noqa: E402
 from lugestart.sync.xcorr import (_correlation_curve, imu_acceleration,       # noqa: E402
                                   max_extension_s, video_acceleration, xcorr_sync)
@@ -164,11 +164,11 @@ def main() -> None:
     # 4. pitch filter: accelerometer-dominated vs gyro-dominated alpha
     sled = to_sled_frame(imu, sled_rotation(s.imu_forward))
     t = sled.t_s + s.offset_s
-    w = sled.gyr[:, 1] - np.median(sled.gyr[sled.t_s <= 1.0, 1])
+    w = sled.gyr[:, 1] - gyro_bias(sled)
     gyro_only = np.median(pitch_deg(sled)[:120]) + cumulative_trapezoid(w, sled.t_s, initial=0)
     fig, (a1, a2) = plt.subplots(2, 1, figsize=(9, 5), sharex=True)
     a1.plot(t, pitch_deg(sled, tau_s=1.0), color=GREY, lw=1.2, label="filter time constant 1 s (before)")
-    a1.plot(t, pitch_deg(sled), color=VIDEO_C, lw=1.8, label="5 s + gyro bias removed (now)")
+    a1.plot(t, pitch_deg(sled), color=VIDEO_C, lw=1.8, label="20 s + gyro offset removed (now)")
     a1.plot(t, gyro_only, color=IMU_C, lw=1.0, ls="--", label="gyroscope only (reference)")
     a1.set_ylabel("alpha [deg]")
     a1.legend(frameon=False, fontsize=8, loc="lower left")
