@@ -11,6 +11,8 @@ so theta = atan2(-acc_x, acc_z), and the gyro rate about y is d(theta)/dt.
 """
 from __future__ import annotations
 
+import dataclasses
+
 import numpy as np
 from scipy.signal import butter, filtfilt
 
@@ -68,3 +70,27 @@ def linear_acc_xz(rec: ImuRecording, pitch: np.ndarray) -> np.ndarray:
     theta = np.deg2rad(pitch)
     gravity = G_MS2 * np.column_stack([-np.sin(theta), np.cos(theta)])
     return rec.acc[:, [0, 2]] - gravity
+
+
+# ---- sled frame ---------------------------------------------------------
+# The M1 maths above assumes sensor x = forward and pitch about sensor y. On the
+# official set-up the sensor is mounted with -y forward (docs/decisions.md,
+# 2026-12-09), so the IMU is first rotated into the sled frame:
+#   x' = forward, z' = z (up, carries gravity), y' = z' x x' (lateral),
+# which keeps a right-handed frame. Both acc and gyr rotate the same way.
+
+AXIS_UNIT = {"x": np.array([1.0, 0, 0]), "y": np.array([0, 1.0, 0])}
+
+
+def sled_rotation(forward: str) -> np.ndarray:
+    """3x3 matrix R with sled = R @ sensor, for forward like "+x", "-y"."""
+    sign = -1.0 if forward.startswith("-") else 1.0
+    f = sign * AXIS_UNIT[forward.lstrip("+-")]
+    z = np.array([0, 0, 1.0])
+    return np.vstack([f, np.cross(z, f), z])
+
+
+def to_sled_frame(rec: ImuRecording, rotation: np.ndarray) -> ImuRecording:
+    """Copy of rec with acc and gyr expressed in the sled frame (time unchanged)."""
+    rotation = np.asarray(rotation, dtype=float)
+    return dataclasses.replace(rec, acc=rec.acc @ rotation.T, gyr=rec.gyr @ rotation.T)

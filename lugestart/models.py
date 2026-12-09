@@ -72,6 +72,10 @@ class SyncResult:
     check_corr: float | None = None      # correlation at that offset (-1..1)
     check_margin: float | None = None    # peak minus best correlation elsewhere
     note: str = ""                       # one-line reason, shown in the GUI
+    # Sled frame (filled by sync.xcorr / the GUI): which sensor axis points forward, e.g. "-y",
+    # and the 3x3 matrix that turns raw sensor axes into sled axes (x forward, y lateral, z up).
+    imu_forward: str = ""
+    imu_to_sled: list | None = None
 
 
 @dataclass

@@ -23,6 +23,7 @@ from datetime import datetime
 import numpy as np
 import pandas as pd
 
+from ..imu.processing import to_sled_frame
 from ..models import Annotation, Event, MarkerTrack, Recording, SyncResult
 from .imu_csv import load_imu
 
@@ -110,5 +111,8 @@ def load_bundle(folder: str) -> Recording:
         with open(ann_path, encoding="utf-8") as f:
             annotations = [Annotation(**a) for a in json.load(f)]
 
+    imu = load_imu(imu_path)
+    if sync is not None and sync.imu_to_sled is not None:
+        imu = to_sled_frame(imu, sync.imu_to_sled)     # raw file stays raw; the sled frame is derived
     return Recording(name=meta.get("name", os.path.basename(folder)), video_path=video, imu_path=imu_path,
-                     imu=load_imu(imu_path), track=track, sync=sync, annotations=annotations, meta=meta)
+                     imu=imu, track=track, sync=sync, annotations=annotations, meta=meta)
