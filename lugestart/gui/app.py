@@ -210,22 +210,29 @@ class App:
         row.pack(fill="x", padx=4)
         self._add_button(row, "Open recording...", self.on_open_recording)
         self._add_button(row, "Open bundle...", self.on_open_bundle)
-        ttk.Separator(row, orient="vertical").pack(side="left", fill="y", padx=8, pady=3)
-        self._add_button(row, "Load IMU file...", self.on_load_imu)
-        self._add_button(row, "Load video...", self.on_load_video)
-        ttk.Separator(row, orient="vertical").pack(side="left", fill="y", padx=8, pady=3)
         self._add_button(row, "Save bundle...", self.on_save_bundle, needs_data=True)
+        ttk.Separator(row, orient="vertical").pack(side="left", fill="y", padx=8, pady=3)
+        self._add_button(row, "Synchronise", self.on_sync, needs_data=True)
+        self.manual_button = self._add_button(row, "Manual sync", self.on_manual_sync, needs_data=True)
         self.open_var = tk.StringVar(value="")
         ttk.Label(data, textvariable=self.open_var, anchor="w").pack(fill="x", padx=8, pady=(0, 4))
 
-        # Group 2: synchronisation.
-        sync = ttk.LabelFrame(tab, text="Synchronise (shifts the IMU time axis onto the video)")
-        sync.pack(fill="x", pady=(0, 4))
-        row = ttk.Frame(sync)
-        row.pack(fill="x", padx=4, pady=(0, 2))
-        self._add_button(row, "Synchronise", self.on_sync, needs_data=True)
-        self.manual_button = self._add_button(row, "Manual sync", self.on_manual_sync, needs_data=True)
-        ttk.Label(row, text="IMU axis").pack(side="left", padx=(16, 2))
+        # Group 2: rarely needed settings, folded away so the default view shows only what the requirements ask for.
+        self.advanced_toggle_var = tk.BooleanVar(value=False)
+        self.advanced_toggle = ttk.Checkbutton(tab, text="Advanced  \u25be", style="Toolbutton",
+                                               variable=self.advanced_toggle_var, command=self._toggle_advanced)
+        self.advanced_toggle.pack(anchor="w", pady=(0, 4))
+        self.advanced_panel = ttk.LabelFrame(tab, text="Advanced")
+        row = ttk.Frame(self.advanced_panel)
+        row.pack(fill="x", padx=4, pady=(2, 0))
+        self._add_button(row, "Load IMU file...", self.on_load_imu)
+        self._add_button(row, "Load video...", self.on_load_video)
+        self.show_raw_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(row, text="show raw IMU axes (x, y, z)", variable=self.show_raw_var,
+                        command=self._on_show_raw).pack(side="left", padx=(16, 4))
+        row = ttk.Frame(self.advanced_panel)
+        row.pack(fill="x", padx=4, pady=(0, 4))
+        ttk.Label(row, text="Sync: IMU axis").pack(side="left", padx=(4, 2))
         self.axis_var = tk.StringVar(value="x")
         ttk.Combobox(row, textvariable=self.axis_var, values=["x", "y", "z"],
                      width=3, state="readonly").pack(side="left")
@@ -254,14 +261,7 @@ class App:
 
         self.live_label = ttk.Label(self.measurement_tab, anchor="center")   # shown while recording
         self.figure = Figure(figsize=(10, 7.5))
-        # Fixed margins: the top one leaves room for the landmark names, the left one for two-line axis labels.
-        self.figure.subplots_adjust(left=0.08, right=0.93, top=0.89, bottom=0.08, hspace=0.18)
-        self.ax_acc = self.figure.add_subplot(5, 1, 1)
-        self.ax_gyr = self.figure.add_subplot(5, 1, 2, sharex=self.ax_acc)
-        self.ax_lin = self.figure.add_subplot(5, 1, 3, sharex=self.ax_acc)
-        self.ax_alpha = self.figure.add_subplot(5, 1, 4, sharex=self.ax_acc)
-        self.ax_marker = self.figure.add_subplot(5, 1, 5, sharex=self.ax_acc)
-        self.ax_omega = self.ax_alpha.twinx()
+        self._build_axes()
         self.canvas = FigureCanvasTkAgg(self.figure, master=self.measurement_tab)
         self.canvas.get_tk_widget().pack(fill="both", expand=True)
         self.canvas.mpl_connect("button_press_event", self._on_plot_click)
@@ -300,6 +300,41 @@ class App:
         self.address_var.trace_add("write", lambda *_: self._fill_imu_name())
         ttk.Label(row, text="name").pack(side="left", padx=(8, 2))
         ttk.Entry(row, textvariable=self.imu_name_var, width=10).pack(side="left")
+
+    def _build_axes(self) -> None:
+        """Default: the three plots the requirements ask for (M1: a and alpha/omega in x-z, M2: marker x, y).
+        With "show raw IMU axes" two more plots with all sensor axes go on top (for checking a sensor)."""
+        self.figure.clear()
+        # Fixed margins: the top one leaves room for the landmark names, the left one for two-line axis labels.
+        self.figure.subplots_adjust(left=0.08, right=0.93, top=0.89, bottom=0.08, hspace=0.18)
+        rows = 5 if self.show_raw_var.get() else 3
+        k = 1
+        self.ax_acc = self.ax_gyr = None
+        if rows == 5:
+            self.ax_acc = self.figure.add_subplot(rows, 1, 1)
+            self.ax_gyr = self.figure.add_subplot(rows, 1, 2, sharex=self.ax_acc)
+            k = 3
+        self.ax_lin = self.figure.add_subplot(rows, 1, k, sharex=self.ax_acc)
+        self.ax_alpha = self.figure.add_subplot(rows, 1, k + 1, sharex=self.ax_lin)
+        self.ax_marker = self.figure.add_subplot(rows, 1, k + 2, sharex=self.ax_lin)
+        self.ax_omega = self.ax_alpha.twinx()
+
+    def _imu_axes(self) -> list:
+        """The IMU plots currently shown, top to bottom."""
+        raw = [self.ax_acc, self.ax_gyr] if self.ax_acc is not None else []
+        return raw + [self.ax_lin, self.ax_alpha]
+
+    def _on_show_raw(self) -> None:
+        self._build_axes()
+        self.redraw()
+
+    def _toggle_advanced(self) -> None:
+        if self.advanced_toggle_var.get():
+            self.advanced_panel.pack(fill="x", pady=(0, 4), after=self.advanced_toggle)
+            self.advanced_toggle.configure(text="Advanced  \u25b4")
+        else:
+            self.advanced_panel.pack_forget()
+            self.advanced_toggle.configure(text="Advanced  \u25be")
 
     def _toggle_record_panel(self) -> None:
         if self.record_toggle_var.get():
@@ -977,7 +1012,7 @@ class App:
         if self.sync is not None and not any(abs(a.t_s - self.sync.video_event.t_s) < 1e-3 for a in marks):
             marks.append(Annotation(self.sync.video_event.t_s, "sync event", AUTO))
             marks.sort(key=lambda a: a.t_s)
-        axes = (self.ax_acc, self.ax_gyr, self.ax_lin, self.ax_alpha, self.ax_marker) if self.sync else (self.ax_marker,)
+        axes = self._imu_axes() + [self.ax_marker] if self.sync else [self.ax_marker]
         for k, a in enumerate(marks):
             if a.label in self.SYNC_LABELS:
                 colour, style, width = "#bb3e03", "--", 1.5
@@ -987,13 +1022,13 @@ class App:
                 colour, style, width = "#0a9396", ":", 1.3
             for ax in axes:
                 ax.axvline(a.t_s, color=colour, linestyle=style, linewidth=width)
-            top = self.ax_acc if self.sync else self.ax_marker
+            top = self._imu_axes()[0] if self.sync else self.ax_marker
             top.annotate(a.label, xy=(a.t_s, 1.0), xycoords=top.get_xaxis_transform(),
                          xytext=(3, 2 + 12 * (k % 3)), textcoords="offset points", fontsize=8,
                          color=colour, ha="left", va="bottom", annotation_clip=False)
 
     def redraw(self) -> None:
-        for ax in (self.ax_acc, self.ax_gyr, self.ax_lin, self.ax_alpha, self.ax_omega, self.ax_marker):
+        for ax in self._imu_axes() + [self.ax_omega, self.ax_marker]:
             ax.clear()
         self.ax_omega.yaxis.set_label_position("right")   # clear() puts the twin axis back on the left
         self.ax_omega.yaxis.tick_right()
@@ -1001,13 +1036,16 @@ class App:
 
         imu = self.imu_shifted or self.imu          # shifted copy once synchronised
         if imu is not None:
-            for k, axis in enumerate("xyz"):
-                self.ax_acc.plot(imu.t_s, imu.acc[:, k], label=axis, linewidth=0.9)
-                self.ax_gyr.plot(imu.t_s, imu.gyr[:, k], label=axis, linewidth=0.9)
-            self.ax_acc.legend(loc="upper right", ncol=3, fontsize=8)
+            if self.ax_acc is not None:
+                for k, axis in enumerate("xyz"):
+                    self.ax_acc.plot(imu.t_s, imu.acc[:, k], label=axis, linewidth=0.9)
+                    self.ax_gyr.plot(imu.t_s, imu.gyr[:, k], label=axis, linewidth=0.9)
+                self.ax_acc.legend(loc="upper right", ncol=3, fontsize=8)
+                self.ax_acc.set_ylabel(f"raw acceleration\n[{imu.acc_unit}]", fontsize=9)
+                self.ax_gyr.set_ylabel(f"raw angular rate\n[{imu.gyr_unit}]", fontsize=9)
             self._plot_alpha_omega(imu)
         else:
-            self.ax_acc.text(0.5, 0.5, "no IMU data", ha="center", va="center", transform=self.ax_acc.transAxes)
+            self.ax_lin.text(0.5, 0.5, "no IMU data", ha="center", va="center", transform=self.ax_lin.transAxes)
 
         if self.track is not None:
             self.ax_marker.plot(self.track.t_s, self.track.x_px, label="x", linewidth=0.9)
@@ -1020,10 +1058,8 @@ class App:
         self._draw_marks()
         self._update_info()
         self._update_buttons()
-        self.ax_acc.set_ylabel(f"acceleration\n[{imu.acc_unit if imu else '?'}]", fontsize=9)
-        self.ax_gyr.set_ylabel(f"angular rate\n[{imu.gyr_unit if imu else '?'}]", fontsize=9)
         self.ax_marker.set_ylabel("marker\n[px]", fontsize=9)
-        for ax in (self.ax_acc, self.ax_gyr, self.ax_lin, self.ax_alpha):
+        for ax in self._imu_axes():
             ax.tick_params(labelbottom=False)         # one time axis at the bottom is enough
         self.figure.align_ylabels()
         self.ax_marker.set_xlabel("time on the video clock [s]" if self.sync else "time [s]")
