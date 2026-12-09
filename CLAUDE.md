@@ -3,7 +3,7 @@
 You are helping a small MCI student team (Lukas koehler, Samuel Marxer) build the semester project of **Device Development in Top-Class Sports** (WS2026, code MGST-B-5-GES-GES-ILV, lecturers Bernhard Hollaus and Martin Nocker). Read this file fully at the start of every session. Then read `docs/requirements-tracker.md` (what is done) and the doc the task touches. Do not load every doc.
 
 ## The one thing that is graded
-100 % of the course grade is the assessment of the requirements by the two lecturers (Bernhard Hollaus, Martin Nocker), who are also the client. **Format changed on 26 Nov 2026:** no live presentation (the class visits the Rodel Austria ramp on 10 Dec). Instead the team submits via Sakai (deadline `[CONFIRM]`):
+100 % of the course grade is the assessment of the requirements by the two lecturers (Bernhard Hollaus, Martin Nocker), who are also the client. **Format changed on 26 Nov 2026:** no live presentation (the class visits the Rodel Austria ramp on 10 Dec). Instead the team submits via Sakai (due 10.12.2026 23:59, resubmission until 20.12.2026):
 1. a **screen-recorded video** of the GUI showing what the app does, how the GUI works, and how video and IMU data are analysed (extra material welcome),
 2. the **complete source code** (Git repo link),
 3. a short **Quick Start** (install, configure, run), ideally with **example video and IMU data**.
@@ -49,7 +49,7 @@ Must-haves are 78 %. How the optionals add up (they exceed 100 %) and whether th
 7. **Log AI use** in `docs/ai-use-log.md` (what, which files, who understood it). MCI's AI regulations (Academic Walkthrough) apply and non-compliance is graded negatively; the exact rules for this course are `[CONFIRM]`. Never present AI output as understood when it is not.
 8. **No invented facts.** Do not guess the Xsens CSV columns, sampling rates, camera frame rate or thresholds. Read the real file, print it, and write what you saw into `docs/decisions.md`. Mark assumptions `[CONFIRM]`.
 9. **Fail visibly.** Marker lost, IMU file in the wrong format, no sync event found: the GUI shows a clear message and keeps running.
-10. **Data stays out of git.** Videos and IMU recordings live in the team's Google Drive and are copied into `data/` (git-ignored). Only tiny synthetic samples may be committed. The repo is **private** (it contains course material and a photo of named athletes).
+10. **Data stays out of git.** Videos and IMU recordings live in the team's Google Drive and are copied into `data/` (git-ignored). Only tiny synthetic samples may be committed. The repo is public from 10.12.2026; recordings showing people stay in the Drive, the athlete photo and the Xsens manual were removed.
 
 ## Technical background (from the lecturers' slides, so we know what to expect)
 - **IMU integration drifts.** Integrating acceleration twice to get position grows without bound. Use the IMU for events, accelerations and angular rates, not for position.
@@ -88,8 +88,9 @@ docs/                   requirements tracker, architecture, decisions, results, 
 - Old plans, course extract, set-up notes: `docs/archive/`
 
 ## Status (update at the end of each session)
-- 2026-11-09: repo scaffolded from the course starter plus slide analysis. No code implemented. Team, repo URL, recordings from the 30 Oct data acquisition: `[CONFIRM]`.
+- 2026-11-09: repo scaffolded from the course starter plus slide analysis. No code implemented. Team, repo URL, recordings from the 30 Oct data acquisition still open at that point.
 - 2026-11-11: IMU loader (both CSV layouts), SDK recorder over Bluetooth (blau, 120 Hz), webcam recording, ArUco tracking, events, sync and a Tkinter window with record/load/sync are written and tested on synthetic data plus real IMU files. Not yet tested: marker on a real recording, sync on a real start. Quizzes pending; nobody has ticked understood. SDK needs the Python 3.10 venv (numpy<2).
 
 - 2026-11-26: assessment changed to video + code + Quick Start (see above). Audit on 9 real recordings in `data/` (all self-made tests, no real luge data): marker found in 9-85 % of frames, max-extension sync found no event in any, still-phase sync gives inconsistent offsets (seconds apart between onset and settle), 4 of 9 find nothing, tracking is slow (about 1 min per 15 s video). Sync and tracking are therefore **not** submission-ready; M1-M4 are `wip`, not done. Not yet built: video player / embedded video (O1, O5), save (O2), markers (O3), analysis tab (O4), pose (O6), sample data, grader Quick Start. Team goal now: fully flesh out the system (analysis visuals and optionals, Quick Start with sample data, docs cleanup), keep the understanding routine.
-- 2026-12-09: real-data sync rebuilt as acceleration cross-correlation: all 10 official takes GOOD (r 0.947-0.998). Sled-frame rotation saved per take, pitch filter fixed (tau 5 s, gyro bias), max-extension landmark, O1 video panel, start summary in the Analysis tab, results report. M1-M4 and O1-O5 done; O6 (pose) not built. Submission due 10.12.2026 23:59 (resubmit until 20.12). Repo goes public.
+- 2026-12-09: real-data sync rebuilt as acceleration cross-correlation: all 10 official takes GOOD (r 0.947-0.998). Sled-frame rotation saved per take, pitch filter fixed (tau 20 s, gyro bias), max-extension landmark, O1 video panel, start summary in the Analysis tab, results report. M1-M4 and O1-O5 done; O6 (pose) not built. Submission due 10.12.2026 23:59 (resubmit until 20.12). Repo goes public.
+- 2026-12-10: video recorded, PR #1 (submission) merged into main. Final cleanup before going public: plot terminology (Δθ pitch, z up, metres, hatched bands, black cursor) in all docs, placeholders resolved, decisions table rewritten as final decisions. Submission: video + code zip + `official_15` example zip + repo link.

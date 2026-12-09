@@ -1,4 +1,4 @@
-"""Derived IMU signals for M1: pitch angle alpha, angular rate omega, linear acceleration.
+"""Derived IMU signals for M1: pitch angle, pitch rate, linear acceleration.
 
 All maths in the x-z plane of the sensor (rotation about the sensor y axis).
 Raw data is never modified; these functions return new arrays.
@@ -7,7 +7,7 @@ Convention (derived, see docs/decisions.md): with the sensor tilted by angle
 theta about its y axis, a resting sensor reads
     acc_x = -g * sin(theta),  acc_z = g * cos(theta)
 so theta = atan2(-acc_x, acc_z), and the gyro rate about y is d(theta)/dt.
-[CONFIRM] the sign of the axes against the Xsens manual / a real tilt test.
+Checked on the official takes: the pitch follows the gyro-only integral (r 0.83-0.99).
 """
 from __future__ import annotations
 
@@ -76,14 +76,14 @@ def gravity_ms2(rec: ImuRecording, window_s: float = BIAS_WINDOW_S) -> float:
 
 
 def pitch_deg(rec: ImuRecording, tau_s: float = PITCH_TAU_S) -> np.ndarray:
-    """Pitch angle alpha (deg) in the x-z plane, complementary filter.
+    """Pitch angle (deg) in the x-z plane, complementary filter.
 
     The gyro (rate about y, bias removed) is smooth but drifts; the accelerometer
     tilt is drift-free but wrong while the sled accelerates, because it cannot tell
     forward acceleration from tilt (1 m/s^2 forward looks like 6 deg of tilt). Blend:
     trust the gyro on times shorter than tau_s, the accelerometer on longer ones.
     tau_s = 20 s is much longer than one rocking cycle (about 2-3 s), so the rocking
-    accelerations hardly leak into alpha. On the 10 official takes it matches the
+    accelerations hardly leak into the pitch. On the 10 official takes it matches the
     gyro-only pitch with r 0.83-0.99 (tau 5 s: 0.38-0.94; with 1 s the accelerations made up most of the curve,
     official takes 2026-12-09, docs/decisions.md). The accelerometer is ignored when
     |acc_xz| differs a lot from g.

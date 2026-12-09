@@ -57,7 +57,7 @@ def signal_names(take: Take) -> list[str]:
         names += ["marker x", "marker speed", "marker acceleration x"]
     if take.imu is not None:
         names += ["IMU acc x (gravity removed)", "IMU acc z (gravity removed)",
-                  "IMU omega (gyro y)", "IMU alpha (pitch)"]
+                  "IMU pitch rate (gyro y)", "IMU pitch"]
     return names
 
 
@@ -78,9 +78,9 @@ def get_signal(take: Take, name: str) -> tuple[np.ndarray, np.ndarray, str]:
             col = 0 if " x " in name else 1
             lin = linear_acc_xz(imu, take.pitch)[:, col]
             return imu.t_s, lowpass(lin, imu.t_s, IMU_LOWPASS_HZ), "m/s^2"
-        if name == "IMU omega (gyro y)":
+        if name == "IMU pitch rate (gyro y)":
             return imu.t_s, imu.gyr[:, 1], imu.gyr_unit
-        if name == "IMU alpha (pitch)":
+        if name == "IMU pitch":
             return imu.t_s, take.pitch, "deg"
     elif name.startswith("IMU"):
         raise ValueError(f"{take.name}: no IMU data")

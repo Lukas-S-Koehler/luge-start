@@ -36,7 +36,7 @@ def test_landmark_becomes_time_zero_in_both_takes():
 
 def test_imu_signals_use_the_shifted_clock():
     take = make_take("A", _track(), _imu(), _sync(0.5, 1.0))
-    t, y, unit = get_signal(take, "IMU omega (gyro y)")
+    t, y, unit = get_signal(take, "IMU pitch rate (gyro y)")
     assert t[0] == pytest.approx(0.5) and unit == "deg/s"
     assert get_signal(take, "IMU acc x (gravity removed)")[2] == "m/s^2"
 

@@ -7,8 +7,8 @@ moment of maximum extension. At that moment the velocity crosses zero.
   video: smoothed marker x(t)  -> latest local minimum before the final push
   IMU:   velocity-like signal  -> upward zero crossing just before the final push
 
-The IMU part is a first version. Which axis shows the movement, and whether the
-sign is right, must be checked on a real recording [CONFIRM] (docs/decisions.md).
+This is the fallback; the main method is sync/xcorr.py. On the official takes the
+IMU part is less reliable than the correlation (docs/decisions.md).
 """
 from __future__ import annotations
 

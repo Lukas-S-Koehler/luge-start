@@ -2,7 +2,7 @@
 
 Course project for **Device Development in Top-Class Sports** (MCI, WS2026). We synchronise a luge-start video (laptop camera, tracked marker) with IMU data (Xsens DOT) and show both in a Tkinter GUI. Assessed from a screen-recorded video, the source code and this Quick Start (submission via Sakai).
 
-Context for humans and for Claude Code: start with [`CLAUDE.md`](CLAUDE.md).
+What each requirement maps to in the code: [`docs/requirements-tracker.md`](docs/requirements-tracker.md). AI use is logged in [`docs/ai-use-log.md`](docs/ai-use-log.md).
 
 ## Quick Start (no sensor, no camera needed)
 Needs **Python 3.10 or newer** with Tkinter (python.org installers include it). Tested on Windows 11 (Python 3.10, `requirements.txt`) and macOS (Python 3.14, `requirements-py313.txt`, picked automatically by `run.sh` for Python 3.13+).
@@ -46,7 +46,7 @@ Ten starts recorded with the official set-up (two laptops). `python tools/result
 ![Synchronisation on every take](docs/results/sync_all_takes.png)
 ![Offset and correlation per take](docs/results/sync_summary.png)
 
-More: [`correlation_curve.png`](docs/results/correlation_curve.png) (one clear best shift), [`pitch_filter.png`](docs/results/pitch_filter.png) (why alpha needs a long filter time constant), [`tracking_coverage.png`](docs/results/tracking_coverage.png) (where the marker is lost), [`summary.csv`](docs/results/summary.csv).
+More: [`correlation_curve.png`](docs/results/correlation_curve.png) (one clear best shift), [`pitch_filter.png`](docs/results/pitch_filter.png) (why the pitch needs a long filter time constant), [`tracking_coverage.png`](docs/results/tracking_coverage.png) (where the marker is lost), [`summary.csv`](docs/results/summary.csv).
 
 ## Known limits
 - The marker is lost by motion blur in the fastest part of the push; position, velocity and video acceleration are not drawn inside a hatched band. The IMU covers the push. A camera with shorter exposure or higher frame rate would close the gap.
@@ -68,10 +68,14 @@ main.py            entry point (python main.py [bundle_folder])
 run.bat / run.sh   create the venv, install, open the example
 samples/           committed synthetic example bundle (tools/make_sample.py builds it)
 lugestart/         io/ (IMU csv), vision/ (tracker), sync/ (events, offset), record/ (webcam, Xsens SDK), gui/ (see docs/architecture.md)
-notebooks/         starter notebooks and experiments
+tools/             make_sample.py (synthetic example), results_report.py (figures in docs/results)
+tests/             pytest suite (also run by GitHub Actions on Ubuntu and Windows)
+notebooks/         course starter notebooks
+experiments/       first Movella DOT SDK trials (vendor example code, see docs/references.md)
 data/              local recordings (git-ignored)
 reference/         lecturers' sync demo
-docs/              requirements tracker, architecture, decisions (with real-data findings), AI use log, results/, archive/
+docs/              requirements tracker, architecture, decisions (with real-data findings), AI use log, results/, archive/ (old plans)
+CLAUDE.md, claude-commands/   instructions for the AI assistant we used (see docs/ai-use-log.md)
 ```
 
 ## Status

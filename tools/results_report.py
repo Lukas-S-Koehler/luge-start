@@ -11,7 +11,7 @@ Figures:
   sync_all_takes.png    video vs IMU acceleration after the shift, one panel per take
   sync_summary.png      offset and correlation per take
   correlation_curve.png correlation against time shift for one take (one clear peak)
-  pitch_filter.png      why alpha needs a long filter time constant (M1)
+  pitch_filter.png      why the pitch needs a long filter time constant (M1)
   tracking_coverage.png where the marker was found or lost, per take
   summary.csv           one row per take
 """
@@ -161,7 +161,7 @@ def main() -> None:
     fig.savefig(os.path.join(args.out, "correlation_curve.png"), dpi=150)
     plt.close(fig)
 
-    # 4. pitch filter: accelerometer-dominated vs gyro-dominated alpha
+    # 4. pitch filter: accelerometer-dominated vs gyro-dominated pitch
     sled = to_sled_frame(imu, sled_rotation(s.imu_forward))
     t = sled.t_s + s.offset_s
     w = sled.gyr[:, 1] - gyro_bias(sled)
@@ -170,9 +170,9 @@ def main() -> None:
     a1.plot(t, pitch_deg(sled, tau_s=1.0), color=GREY, lw=1.2, label="filter time constant 1 s (before)")
     a1.plot(t, pitch_deg(sled), color=VIDEO_C, lw=1.8, label="20 s + gyro offset removed (now)")
     a1.plot(t, gyro_only, color=IMU_C, lw=1.0, ls="--", label="gyroscope only (reference)")
-    a1.set_ylabel("alpha [deg]")
+    a1.set_ylabel("pitch [deg]")
     a1.legend(frameon=False, fontsize=8, loc="lower left")
-    a1.set_title(f"{short(ex)}: the old alpha followed the sled's acceleration, not its tilt", loc="left", fontsize=9)
+    a1.set_title(f"{short(ex)}: the old pitch followed the sled's acceleration, not its tilt", loc="left", fontsize=9)
     tg, ag = imu_acceleration(sled, "x", 1)
     a2.plot(tg + s.offset_s, ag, color=GREY, lw=1.4)
     a2.set_ylabel("acceleration along\nthe sled [m/s²]")

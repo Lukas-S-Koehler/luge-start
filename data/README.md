@@ -2,15 +2,16 @@
 
 Local copy of recordings. **Not in git** (see `.gitignore`).
 
-Source of truth: the team's shared Google Drive folder `[CONFIRM link]`. Copy the files you need here.
+The raw recordings are kept in the team's shared Google Drive (not public, they show people). Copy the files you need here. One real take is in the Sakai submission zip (`official_15`).
 
-Suggested layout (adjust to what the recordings look like and write the final layout into `docs/decisions.md`):
+Layout of one raw recording (what **Open recording...** expects; the recorder writes it):
 ```
 data/
-  run01/
-    video.mp4
-    imu.csv
-    notes.txt      # who, when, camera position, marker size, anything odd
+  official_1/
+    official_1.mp4             video
+    official_1.mp4.times.csv   time stamp of every frame
+    official_1_imu.csv         Xsens DOT export
 ```
+A saved bundle (**Save bundle**) is one folder with video, IMU file, tracking, sync, marks and meta; open it with **Open bundle...** or `python main.py <folder>`.
 
-Keep one tiny synthetic sample (a few seconds, no people) in `data/sample/` as the example data the graders load.
+The committed example (synthetic, no people) is in `samples/synthetic_start`, not here.

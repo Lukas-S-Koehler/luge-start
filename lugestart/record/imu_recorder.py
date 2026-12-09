@@ -19,7 +19,7 @@ import time
 from typing import Callable
 
 # Sensor "blau". Address taken from the file name of its export,
-# blau_D422CD004542_...csv. [CONFIRM] with a scan if the sensor is exchanged.
+# blau_D422CD004542_...csv. Change it (or scan) if another sensor is used.
 DEFAULT_IMU_ADDRESS = "D4:22:CD:00:45:42"
 RECORDING_RATE_HZ = 120
 

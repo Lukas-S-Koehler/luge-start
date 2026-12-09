@@ -13,10 +13,10 @@ MarkerTrack + ImuRecording ──► sync.xcorr.xcorr_sync()
 
 ImuRecording ──► imu.processing.to_sled_frame()   (x along the sled, z up)
              ──► sync.estimate.shift_imu()         (t_video = t_imu + offset_s; values unchanged)
-             ──► imu.processing.pitch_deg(), linear_acc_xz()   alpha, omega, a x-z (M1)
+             ──► imu.processing.pitch_deg(), linear_acc_xz()   pitch Δθ, pitch rate ω_y, a_x/a_z (M1)
 
 GUI (gui/app.py)
-  Measurement tab: a x-z, alpha/omega, marker x/y on the video clock (M4), video panel (O1, gui/video_panel.py)
+  Measurement tab: phase strip, marker x/z in metres, a_x/a_z, Δθ, ω_y on the video clock (M4), video panel (O1, gui/video_panel.py)
   Analysis tab (gui/analysis.py): video player (O5), kinematics (analysis/kinematics.py), markers (O3, sync/marks.py),
                                   start summary (analysis/summary.py), compare (analysis/compare.py), bundles (O2, O4, io/bundle.py)
 ```
@@ -30,7 +30,7 @@ GUI (gui/app.py)
 | `sync/events.py`, `sync/estimate.py` | Event method, manual sync, shift | M3 |
 | `imu/processing.py` | Sled frame, pitch (complementary filter), gravity removal, zero-phase low-pass | M1 |
 | `sync/marks.py` | Automatic landmarks | O3 |
-| `analysis/kinematics.py` | Marker in the sled frame (x = direction of travel, y = up), smoothed position, velocity, acceleration; optional metres | M2, O4 |
+| `analysis/kinematics.py` | Marker in the sled frame (x = direction of travel, z = up), smoothed position, velocity, acceleration; optional metres | M2, O4 |
 | `analysis/summary.py` | Start summary: rocking phase, pull-back, push from the IMU | O4 |
 | `analysis/compare.py` | Two starts aligned on max extension | O4 |
 | `io/bundle.py` | Save / open one folder per recording | O2, O4 |

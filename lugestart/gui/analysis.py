@@ -90,7 +90,7 @@ class AnalysisTab:
         self.size_var.trace_add("write", lambda *_a: self._refresh_soon())
         ttk.Label(self.advanced_panel, text="(gives m instead of px)").pack(side="left", padx=4)
         self.more_plots_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(self.advanced_panel, text="more plots (IMU alpha and omega)",
+        ttk.Checkbutton(self.advanced_panel, text="more plots (IMU pitch and pitch rate)",
                         variable=self.more_plots_var, command=self._on_more_plots).pack(side="left", padx=(14, 4))
 
         self.badge = tk.Label(parent, text="Sync: not done", anchor="w", padx=8, pady=2, bg="#e0e0e0", fg="black")

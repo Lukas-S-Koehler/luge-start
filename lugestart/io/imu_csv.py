@@ -16,8 +16,8 @@ import pandas as pd
 
 from ..models import ImuRecording
 
-# The files carry no units. Values at rest (about 9.8 on one acc axis, gyro
-# in the hundreds during motion) match these. [CONFIRM] against the manual.
+# The files carry no units. The Xsens DOT manual gives m/s^2 and deg/s, and the
+# data agree (about 10.3 on one acc axis at rest, gyro up to a few hundred).
 ACC_UNIT = "m/s^2"
 GYR_UNIT = "deg/s"
 
