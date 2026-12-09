@@ -187,6 +187,18 @@ class App:
         window.title("Luge Start")
         window.geometry("1350x900")
         window.minsize(1100, 700)
+        # Full screen that survives switching desktops (macOS Spaces): the window keeps the
+        # Tk "-fullscreen" state itself, F11 or Cmd+Shift+F toggles it, Escape leaves it.
+        # When the window comes back after a desktop switch it is put back to full screen.
+        self._want_fullscreen = False
+        for key in ("<F11>", "<Command-Shift-F>", "<Command-Shift-f>", "<Control-Shift-F>", "<Control-Shift-f>"):
+            try:
+                window.bind(key, lambda _e: self.toggle_fullscreen())
+            except tk.TclError:          # Command does not exist outside macOS
+                pass
+        window.bind("<Escape>", lambda _e: self.toggle_fullscreen(False))
+        window.bind("<Map>", self._restore_fullscreen)
+        window.bind("<FocusIn>", self._restore_fullscreen)
 
         notebook = ttk.Notebook(window)
         notebook.pack(fill="both", expand=True, padx=10, pady=10)
@@ -199,6 +211,17 @@ class App:
         self.analysis = AnalysisTab(analysis_frame, self)
         self.redraw()
         self._poll_jobs()
+
+    # ---- full screen ----------------------------------------------------
+
+    def toggle_fullscreen(self, on: bool | None = None) -> None:
+        self._want_fullscreen = (not self._want_fullscreen) if on is None else on
+        self.window.attributes("-fullscreen", self._want_fullscreen)
+
+    def _restore_fullscreen(self, event) -> None:
+        if event.widget is self.window and self._want_fullscreen:
+            # Re-check when it fires: Escape may have been pressed in the meantime.
+            self.window.after(200, lambda: self._want_fullscreen and self.window.attributes("-fullscreen", True))
 
     # ---- layout ---------------------------------------------------------
 
