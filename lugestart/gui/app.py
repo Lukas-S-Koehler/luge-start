@@ -42,11 +42,14 @@ from ..record.webcam import preview_camera, record_webcam
 from ..sync.marks import AUTO, auto_marks
 from ..sync.estimate import check_sync, estimate_offset, manual_sync, shift_imu
 from ..sync.xcorr import forward_axis, travel_sign, xcorr_sync
-from ..analysis.kinematics import sled_frame_xy
+from ..analysis.kinematics import metres_per_px, sled_frame_xy
+from ..analysis.summary import push_phase
 from ..sync.events import (find_event_imu, find_event_video,
                            find_still_event_imu, find_still_event_video)
 from .analysis import AnalysisTab
-from .plotting import raw_and_trend, shade_lost
+from .plotting import (COLOUR, draw_lines, legend, draw_phase_strip, fit_limits, plot_signal, shade_lost, shade_phases,
+                       start_phases, style_axis, sync_badge)
+from .sketch import FrameSketch
 from .video_panel import VideoPanel
 from ..vision.tracker import DEFAULT_MARKER_ID, find_marker_centre, make_detector, track_marker
 
@@ -278,10 +281,14 @@ class App:
         self.body.pack(fill="both", expand=True)
         self.video_panel = VideoPanel(self.body, self.window, lambda: self.track, self._on_video_cursor)
         self.video_panel.frame.pack(side="left", fill="y", padx=(0, 6))
+        self.sketch = FrameSketch(self.video_panel.frame)
+        self.sketch.widget.pack(side="bottom", padx=4, pady=(6, 4))
         self._cursor_lines: list = []
         self.figure = Figure(figsize=(10, 7.5))
         self._build_axes()
         self.canvas = FigureCanvasTkAgg(self.figure, master=self.body)
+        # Tiny requested size: the plots take whatever space is left and never push past the window edge.
+        self.canvas.get_tk_widget().configure(width=200, height=200)
         self.canvas.get_tk_widget().pack(side="left", fill="both", expand=True)
         self.canvas.mpl_connect("button_press_event", self._on_plot_click)
 
@@ -321,28 +328,35 @@ class App:
         ttk.Entry(row, textvariable=self.imu_name_var, width=10).pack(side="left")
 
     def _build_axes(self) -> None:
-        """Default: the three plots the requirements ask for (M1: a and alpha/omega in x-z, M2: marker x, y).
-        With "show raw IMU axes" two more plots with all sensor axes go on top (for checking a sensor)."""
+        """Phase strip on top, then M2 (marker position, what the video next to it shows) and M1
+        (acceleration, pitch change, pitch rate), all on one time axis. With "show raw IMU axes"
+        two plots with all sensor axes come first (for checking a sensor)."""
         self.figure.clear()
-        # Fixed margins: the top one leaves room for the landmark names, the left one for two-line axis labels.
-        self.figure.subplots_adjust(left=0.08, right=0.93, top=0.89, bottom=0.08, hspace=0.18)
-        rows = 6 if self.show_raw_var.get() else 4
+        raw = self.show_raw_var.get()
+        ratios = [0.2] + [1.0] * (6 if raw else 4)
+        grid = self.figure.add_gridspec(len(ratios), 1, height_ratios=ratios, hspace=0.5,
+                                        left=0.08, right=0.98, top=0.95, bottom=0.08)
+        self.ax_strip = self.figure.add_subplot(grid[0])
         k = 1
         self.ax_acc = self.ax_gyr = None
-        if rows == 6:
-            self.ax_acc = self.figure.add_subplot(rows, 1, 1)
-            self.ax_gyr = self.figure.add_subplot(rows, 1, 2, sharex=self.ax_acc)
+        if raw:
+            self.ax_acc = self.figure.add_subplot(grid[1], sharex=self.ax_strip)
+            self.ax_gyr = self.figure.add_subplot(grid[2], sharex=self.ax_strip)
             k = 3
-        self.ax_lin = self.figure.add_subplot(rows, 1, k, sharex=self.ax_acc)
-        # alpha and omega get their own plots: one y-axis per plot, no twin axis to decode.
-        self.ax_alpha = self.figure.add_subplot(rows, 1, k + 1, sharex=self.ax_lin)
-        self.ax_omega = self.figure.add_subplot(rows, 1, k + 2, sharex=self.ax_lin)
-        self.ax_marker = self.figure.add_subplot(rows, 1, k + 3, sharex=self.ax_lin)
+        self.ax_marker = self.figure.add_subplot(grid[k], sharex=self.ax_strip)
+        self.ax_lin = self.figure.add_subplot(grid[k + 1], sharex=self.ax_strip)
+        self.ax_alpha = self.figure.add_subplot(grid[k + 2], sharex=self.ax_strip)
+        self.ax_omega = self.figure.add_subplot(grid[k + 3], sharex=self.ax_strip)
 
     def _imu_axes(self) -> list:
         """The IMU plots currently shown, top to bottom."""
         raw = [self.ax_acc, self.ax_gyr] if self.ax_acc is not None else []
         return raw + [self.ax_lin, self.ax_alpha, self.ax_omega]
+
+    def _plot_axes(self) -> list:
+        """All signal plots, top to bottom (the phase strip is not one)."""
+        raw = [self.ax_acc, self.ax_gyr] if self.ax_acc is not None else []
+        return raw + [self.ax_marker, self.ax_lin, self.ax_alpha, self.ax_omega]
 
     def _on_show_raw(self) -> None:
         self._build_axes()
@@ -916,9 +930,9 @@ class App:
             self.sync = dataclasses.replace(xsync, imu_to_sled=self.imu_to_sled.tolist())
             self.imu_shifted = shift_imu(self.imu, self.sync)
             self._apply_auto_marks()
-            self.set_status(f"Synchronised by acceleration correlation: IMU shifted by "
-                            f"{self.sync.offset_s:+.3f} s ({self.sync.note}). "
-                            f"IMU shown in the sled frame (sensor {forward} = direction of travel).")
+            self.set_status(f"Synchronised by matching the sled acceleration in video and IMU. "
+                            f"IMU sensor axis {forward} points in the direction of travel, so all IMU plots "
+                            f"are rotated into the sled frame (x = travel, z = up).")
             self.redraw()
             return
         # 2nd choice: the lecturers' event method (max extension), then still phases.
@@ -1016,34 +1030,24 @@ class App:
     # ---- plotting -------------------------------------------------------
 
     def _update_badge(self) -> None:
-        if self.sync is None:
-            self.badge.configure(text="Sync: not done", bg="#e0e0e0", fg="black")
-        elif self.sync.quality == "manual":
-            self.badge.configure(text=f"Sync MANUAL: offset {self.sync.offset_s:+.3f} s ({self.sync.note})",
-                                 bg="#1565c0", fg="white")
-        elif self.sync.quality == "good":
-            self.badge.configure(text=f"Sync GOOD: offset {self.sync.offset_s:+.3f} s ({self.sync.note})",
-                                 bg="#2e7d32", fg="white")
-        else:
-            self.badge.configure(text=f"Sync DOUBTFUL: offset {self.sync.offset_s:+.3f} s ({self.sync.note})",
-                                 bg="#f9a825", fg="black")
+        text, bg, fg = sync_badge(self.sync, self.track)
+        self.badge.configure(text=text, bg=bg, fg=fg)
 
     def _plot_alpha_omega(self, imu: ImuRecording) -> None:
-        """M1: x-z acceleration (gravity removed), pitch angle alpha and pitch rate omega."""
-        alpha = pitch_deg(imu)
-        lin = linear_acc_xz(imu, alpha)
-        raw_and_trend(self.ax_lin, imu.t_s, lin[:, 0], "#1f77b4", "a_x (along the sled)")
-        raw_and_trend(self.ax_lin, imu.t_s, lin[:, 1], "#ff7f0e", "a_z (up)")
-        self.ax_lin.legend(loc="upper right", ncol=2, fontsize=7)
-        self.ax_lin.set_ylabel(f"a x-z, no g\n[{imu.acc_unit}]", fontsize=9)
-        self.ax_alpha.plot(imu.t_s, alpha, color="#005f73", linewidth=1.2)
+        """M1: x-z acceleration (gravity removed), change of pitch from rest and pitch rate.
+
+        Pitch is shown as the change from the still start (delta theta), not the absolute tilt:
+        the sensor sits about 11 deg tilted on the seat, the movement only adds 1-2 deg."""
+        pitch = pitch_deg(imu)
+        lin = linear_acc_xz(imu, pitch)
+        plot_signal(self.ax_lin, imu.t_s, lin[:, 0], COLOUR["x"], "a_x  (direction of travel)")
+        plot_signal(self.ax_lin, imu.t_s, lin[:, 1], COLOUR["z"], "a_z  (up, gravity removed)")
+        legend(self.ax_lin, ncol=2)
+        rest = imu.t_s <= imu.t_s[0] + 1.0
+        d_pitch = pitch - float(np.median(pitch[rest]))
+        plot_signal(self.ax_alpha, imu.t_s, d_pitch, COLOUR["pitch"], None, show_raw=False, symmetric=False)
         omega = imu.gyr[:, 1] - gyro_bias(imu)               # the gyro reads ~0.9 deg/s at rest
-        raw_and_trend(self.ax_omega, imu.t_s, omega, "#ae2012", "omega", fit_trend=True)
-        self.ax_alpha.set_ylabel("alpha\n[deg]", fontsize=9)
-        self.ax_omega.set_ylabel(f"omega\n[{imu.gyr_unit}]", fontsize=9)
-        _plot_caption(self.ax_lin, "M1  acceleration, gravity removed")
-        _plot_caption(self.ax_alpha, "M1  alpha: pitch angle (level = tilt at rest)")
-        _plot_caption(self.ax_omega, "M1  omega: pitch rate")
+        plot_signal(self.ax_omega, imu.t_s, omega, COLOUR["rate"], None)
 
     def _update_info(self) -> None:
         """What is open, and facts about the data that expose a wrong file or a bad take at a glance."""
@@ -1065,75 +1069,99 @@ class App:
             parts.append("no IMU file yet")
         self.open_var.set(head + "   |   " + "   |   ".join(parts))
 
-    SYNC_LABELS = ("max extension", "sync landmark", "sync event")
+    def _m_per_px(self) -> float | None:
+        """Scale from the printed marker size (Analysis tab, default 150 mm), None = pixels."""
+        return metres_per_px(self.track, self.analysis.marker_size_mm) if self.track is not None else None
 
-    def _draw_marks(self) -> None:
-        """Landmark lines in all plots, names on the top plot (3 staggered rows so close ones stay legible).
+    def _time_range(self) -> tuple[float, float]:
+        """The plots show the video span: the IMU records 2 s longer, but there is nothing to compare there."""
+        if self.track is not None:
+            return float(self.track.t_s[0]), float(self.track.t_s[-1])
+        imu = self.imu_shifted or self.imu
+        return (float(imu.t_s[0]), float(imu.t_s[-1])) if imu is not None else (0.0, 1.0)
 
-        Landmarks are on the video clock: the IMU plots only show them once synchronised."""
-        marks = sorted(self.annotations, key=lambda a: a.t_s)
-        if self.sync is not None and not any(abs(a.t_s - self.sync.video_event.t_s) < 1e-3 for a in marks):
-            marks.append(Annotation(self.sync.video_event.t_s, "sync event", AUTO))
-            marks.sort(key=lambda a: a.t_s)
-        axes = self._imu_axes() + [self.ax_marker] if self.sync else [self.ax_marker]
-        for k, a in enumerate(marks):
-            if a.label in self.SYNC_LABELS:
-                colour, style, width = "#bb3e03", "--", 1.5
-            elif a.source == AUTO:
-                colour, style, width = "#6a4c93", ":", 1.3
-            else:
-                colour, style, width = "#0a9396", ":", 1.3
-            for ax in axes:
-                ax.axvline(a.t_s, color=colour, linestyle=style, linewidth=width)
-            top = self._imu_axes()[0] if self.sync else self.ax_marker
-            top.annotate(a.label, xy=(a.t_s, 1.0), xycoords=top.get_xaxis_transform(),
-                         xytext=(3, 2 + 12 * (k % 3)), textcoords="offset points", fontsize=8,
-                         color=colour, ha="left", va="bottom", annotation_clip=False)
+    def phases(self) -> list[tuple[str, float, float]]:
+        """Rest, rocking, push, glide on the video clock (push end from the IMU once synchronised)."""
+        t_ext = next((a.t_s for a in self.annotations if a.label == "max extension"), None)
+        push = push_phase(self.imu_shifted, t_ext) if (self.imu_shifted is not None and t_ext is not None) else None
+        return start_phases(self.annotations, self._time_range()[1] + 5.0, push.end_s if push else None)
+
+    def landmark_s(self) -> float | None:
+        return self.sync.video_event.t_s if self.sync is not None else None
+
+    def user_marks(self) -> list[Annotation]:
+        return [a for a in self.annotations if a.source != AUTO]
+
+    def _plot_marker(self) -> None:
+        """M2: marker position in the sled frame (x travel, z up) from its start, in metres if the
+        marker size is known. z stays flat on level ground: that is the measurement, not a fault."""
+        ax = self.ax_marker
+        if self.track is None:
+            ax.text(0.5, 0.5, "no video loaded", ha="center", va="center", transform=ax.transAxes, color="#666")
+            return
+        scale = self._m_per_px()
+        unit = "m" if scale else "px"
+        x_fwd, z_up = sled_frame_xy(self.track, travel_sign(self.track, self.sync))
+        k = scale or 1.0
+        ax.plot(self.track.t_s, x_fwd * k, color=COLOUR["x"], linewidth=1.7, label="x  (direction of travel)")
+        ax.plot(self.track.t_s, z_up * k, color=COLOUR["z"], linewidth=1.7, label="z  (up)")
+        shade_lost(ax, self.track)
+        fit_limits(ax, x_fwd * k, z_up * k, symmetric=False)
+        legend(ax)
+        ax.set_ylabel(f"x, z  [{unit}]", fontsize=9)
+        if scale:
+            ax.set_title(f"M2  Camera: marker position from its start  ({scale * 1000:.2f} mm/px, "
+                         f"{self.analysis.marker_size_mm:g} mm marker)", loc="left", fontsize=9,
+                         color=COLOUR["caption"], pad=3)
 
     def redraw(self) -> None:
-        for ax in self._imu_axes() + [self.ax_marker]:
-            ax.clear()
         self._update_badge()
-
         imu = self.imu_shifted or self.imu          # shifted copy once synchronised
+        titles = {
+            self.ax_marker: ("M2  Camera: marker position from its start  (pixels: marker size unknown)", "x, z  [px]"),
+            self.ax_lin: ("M1  IMU: acceleration in x-z, gravity removed", "a  [m/s\u00b2]"),
+            self.ax_alpha: ("M1  IMU: seat pitch, change from the still start (+ nose up)", "\u0394\u03b8  [deg]"),
+            self.ax_omega: ("M1  IMU: pitch rate about the lateral axis y", "\u03c9_y  [deg/s]"),
+        }
+        if self.ax_acc is not None:
+            titles[self.ax_acc] = ("Raw IMU acceleration, sensor axes (sled frame after sync)", "raw a  [m/s\u00b2]")
+            titles[self.ax_gyr] = ("Raw IMU angular rate, sensor axes (sled frame after sync)", "raw \u03c9  [deg/s]")
+        for ax in self._plot_axes():
+            ax.clear()
+            style_axis(ax, *titles[ax])
+
         if imu is not None:
             if self.ax_acc is not None:
-                for k, axis in enumerate("xyz"):
-                    self.ax_acc.plot(imu.t_s, imu.acc[:, k], label=axis, linewidth=0.9)
-                    self.ax_gyr.plot(imu.t_s, imu.gyr[:, k], label=axis, linewidth=0.9)
-                self.ax_acc.legend(loc="upper right", ncol=3, fontsize=8)
-                self.ax_acc.set_ylabel(f"raw acceleration\n[{imu.acc_unit}]", fontsize=9)
-                self.ax_gyr.set_ylabel(f"raw angular rate\n[{imu.gyr_unit}]", fontsize=9)
+                for k, (axis, colour) in enumerate(zip("xyz", (COLOUR["x"], "#999999", COLOUR["z"]))):
+                    self.ax_acc.plot(imu.t_s, imu.acc[:, k], label=axis, linewidth=0.7, color=colour)
+                    self.ax_gyr.plot(imu.t_s, imu.gyr[:, k], label=axis, linewidth=0.7, color=colour)
+                legend(self.ax_acc)
             self._plot_alpha_omega(imu)
         else:
-            self.ax_lin.text(0.5, 0.5, "no IMU data", ha="center", va="center", transform=self.ax_lin.transAxes)
+            for ax in self._imu_axes():
+                ax.text(0.5, 0.5, "no IMU file loaded", ha="center", va="center", transform=ax.transAxes, color="#666")
+        self._plot_marker()
 
-        if self.track is not None:
-            # Same axes as the IMU: x = direction of travel, y = up (kinematics.sled_frame_xy).
-            x_fwd, y_up = sled_frame_xy(self.track, travel_sign(self.track, self.sync))
-            self.ax_marker.plot(self.track.t_s, x_fwd, label="x (travel)", linewidth=0.9)
-            self.ax_marker.plot(self.track.t_s, y_up, label="y (up)", linewidth=0.9)
-            shade_lost(self.ax_marker, self.track)
-            self.ax_marker.legend(loc="lower left", ncol=3, fontsize=7)
-            _plot_caption(self.ax_marker, "M2  marker position from its start")
-        else:
-            self.ax_marker.text(0.5, 0.5, "no video data", ha="center", va="center",
-                                transform=self.ax_marker.transAxes)
-
-        self._draw_marks()
+        t0, t1 = self._time_range()
+        phases = self.phases() if self.sync is not None else []
+        for ax in self._plot_axes():
+            shade_phases(ax, phases)
+            ax.tick_params(labelbottom=False)         # one time axis at the bottom is enough
+        draw_lines(self._plot_axes(), self.landmark_s(), self.user_marks())
+        draw_phase_strip(self.ax_strip, phases, (t0, t1), self.landmark_s(), self.user_marks())
+        self.ax_omega.tick_params(labelbottom=True)
+        self.ax_omega.set_xlabel("time on the video clock  t [s]    (bold: 3 Hz low-pass, faint: raw)" if self.sync else
+                                 "time [s]  (IMU on its own clock until synchronised)", fontsize=9)
+        self.ax_strip.set_xlim(t0, t1)
+        self.figure.align_ylabels(self._plot_axes())
         self._update_info()
         self._update_buttons()
-        self.ax_marker.set_ylabel("position\n[px]", fontsize=9)
-        for ax in self._imu_axes() + [self.ax_marker]:
-            ax.tick_params(labelsize=8)
-        for ax in self._imu_axes():
-            ax.tick_params(labelbottom=False)         # one time axis at the bottom is enough
-        self.figure.align_ylabels()
-        self.ax_marker.set_xlabel("time on the video clock [s]" if self.sync else "time [s]")
         self.video_panel.refresh()
         t = self.video_panel.cursor_s
-        self._cursor_lines = ([ax.axvline(t, color="#ee9b00", linewidth=1.4) for ax in self._imu_axes() + [self.ax_marker]]
-                              if self.track is not None else [])
+        self._cursor_lines = ([ax.axvline(t, color=COLOUR["cursor"], linewidth=1.2, zorder=5)
+                               for ax in self._plot_axes()] if self.track is not None else [])
+        self.sketch.refresh(travel_sign(self.track, self.sync) if self.track is not None else None,
+                            forward_axis(self.sync) if (self.sync is not None and self.sync.imu_forward) else None)
         self.canvas.draw_idle()
         self.analysis.refresh()
 

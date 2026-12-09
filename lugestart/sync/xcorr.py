@@ -141,7 +141,7 @@ def xcorr_sync(track: MarkerTrack, imu: ImuRecording, axis: str = "auto", sign: 
         problems.append(f"signals alike only {r:.2f}")
     if margin < MIN_MARGIN:
         problems.append("correlation peak is not unique")
-    detail = f"{'-' if sg < 0 else '+'}acc_{ax}, r = {r:.2f}, {tv[-1] - tv[0]:.1f} s of video"
+    detail = f"{'-' if sg < 0 else '+'}acc_{ax} vs image x, r = {r:.3f} over {tv[-1] - tv[0]:.1f} s of video"
     forward = _forward_sign(track, imu, ax, sg, lag, t_ext)
     return SyncResult(forward_sign=forward,
         offset_s=-lag, imu_forward=f"{'-' if sg < 0 else '+'}{ax}", video_event=video_event, imu_event=imu_event,
@@ -177,6 +177,12 @@ def travel_sign(track: MarkerTrack, sync: SyncResult | None = None) -> int:
     if sync is not None and sync.imu_forward:
         return sync.forward_sign
     return push_direction(track) or 1
+
+
+def matched_window_s(track: MarkerTrack) -> float:
+    """Length of the video stretch the correlation compared (clean tracking minus the trimmed edges)."""
+    first, last = clean_segment(track)
+    return max(float(track.t_s[last] - track.t_s[first]) - 2 * EDGE_TRIM_S, 0.0)
 
 
 def forward_axis(sync: SyncResult) -> str:
