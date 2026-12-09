@@ -86,3 +86,10 @@ def test_sled_frame_turns_minus_y_into_x():
     assert np.allclose(r @ r.T, np.eye(3)) and np.isclose(np.linalg.det(r), 1.0)   # a real rotation
     # after the rotation the correlation sees forward on +x
     assert xcorr_sync(_track(), to_sled_frame(_imu(-0.15, axis=1, sign=-1), r), axis="auto").imu_forward == "+x"
+
+
+def test_max_extension_is_last_turn_before_the_push():
+    from lugestart.sync.xcorr import max_extension_s
+    t_ext = max_extension_s(_track())
+    # x(t) peaks every 2.8 s (first at 0.7 s, growing amplitude); the last peak before the push at 7 s
+    assert t_ext == pytest.approx(0.7 + 2 * 2.8, abs=0.15)

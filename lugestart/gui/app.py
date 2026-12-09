@@ -45,6 +45,7 @@ from ..sync.xcorr import xcorr_sync
 from ..sync.events import (find_event_imu, find_event_video,
                            find_still_event_imu, find_still_event_video)
 from .analysis import AnalysisTab
+from .plotting import raw_and_trend, shade_lost
 from ..vision.tracker import DEFAULT_MARKER_ID, find_marker_centre, make_detector, track_marker
 
 DATA_DIR = "data"
@@ -1008,13 +1009,13 @@ class App:
         """M1: x-z acceleration (gravity removed) and angular rate omega; pitch alpha as an extra."""
         alpha = pitch_deg(imu)
         lin = linear_acc_xz(imu, alpha)
-        self.ax_lin.plot(imu.t_s, lin[:, 0], label="a_x", linewidth=0.9)
-        self.ax_lin.plot(imu.t_s, lin[:, 1], label="a_z", linewidth=0.9)
-        self.ax_lin.legend(loc="upper right", ncol=2, fontsize=8)
+        raw_and_trend(self.ax_lin, imu.t_s, lin[:, 0], "#1f77b4", "a_x (forward)")
+        raw_and_trend(self.ax_lin, imu.t_s, lin[:, 1], "#ff7f0e", "a_z (up)")
+        self.ax_lin.legend(loc="upper right", ncol=2, fontsize=8, title="pale: raw, bold: 3 Hz low-pass",
+                           title_fontsize=7)
         self.ax_lin.set_ylabel(f"a x-z, no g\n[{imu.acc_unit}]", fontsize=9)
         self.ax_alpha.plot(imu.t_s, alpha, color="#005f73", linewidth=1.0, label="alpha (pitch)")
-        self.ax_omega.plot(imu.t_s, imu.gyr[:, 1], color="#ae2012", linewidth=0.8, alpha=0.8,
-                           label="omega (gyro y)")
+        raw_and_trend(self.ax_omega, imu.t_s, imu.gyr[:, 1], "#ae2012", "omega (pitch rate)", fit_trend=True)
         self.ax_alpha.set_ylabel("alpha\n[deg]", color="#005f73", fontsize=9)
         self.ax_omega.set_ylabel(f"omega\n[{imu.gyr_unit}]", color="#ae2012", fontsize=9)
 
@@ -1086,6 +1087,7 @@ class App:
         if self.track is not None:
             self.ax_marker.plot(self.track.t_s, self.track.x_px, label="x", linewidth=0.9)
             self.ax_marker.plot(self.track.t_s, self.track.y_px, label="y", linewidth=0.9)
+            shade_lost(self.ax_marker, self.track)
             self.ax_marker.legend(loc="upper right", ncol=2, fontsize=8)
         else:
             self.ax_marker.text(0.5, 0.5, "no video data", ha="center", va="center",
