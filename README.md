@@ -22,7 +22,7 @@ python main.py samples/synthetic_start
 ```
 (Linux/macOS: `python3 -m venv .venv && . .venv/bin/activate`, the rest is the same.) Without the folder argument the app opens empty; use **Open bundle** in the Measurement tab and pick `samples/synthetic_start`.
 
-**Real example data:** a real start recorded with the official set-up is in the Sakai submission zip (`official_15`, not in git because it shows people). Copy the folder next to `main.py` and run `python main.py official_15` (it is a saved bundle: video, IMU, tracking, sync and marks), or use **Open recording...** on a raw recording folder (`<name>.mp4`, `<name>.mp4.times.csv`, `<name>_imu.csv`).
+**Real example data:** all 10 starts recorded with the official set-up are in the Sakai zip `luge-start-example-data.zip` (not in git because they show people). Copy its folders next to `main.py`. `official_15` and `official_22` are saved bundles (video, IMU, tracking, sync and marks): `python main.py official_15`, or **Open bundle...**; **Compare...** uses both. `recordings/` holds all 10 raw takes as the recorder writes them (`<name>.mp4`, `<name>.mp4.times.csv`, `<name>_imu.csv`): **Open recording...** tracks and synchronises them, and `python tools/results_report.py recordings --out docs/results` rebuilds the result figures.
 
 The synthetic example contains no people (a marker moving like a start, an IMU file derived from the same motion, IMU clock 0.40 s ahead of the video). Rebuild it with `python tools/make_sample.py`.
 
@@ -51,7 +51,7 @@ More: [`correlation_curve.png`](docs/results/correlation_curve.png) (one clear b
 ## Known limits
 - The marker is lost by motion blur in the fastest part of the push; position, velocity and video acceleration are not drawn inside a hatched band. The IMU covers the push. A camera with shorter exposure or higher frame rate would close the gap.
 - The metre scale comes from the marker size and is valid in the marker plane, for motion parallel to the image. Cross-check: fitting video to IMU acceleration gives the same scale within about 5 %.
-- The synthetic example is generated, its IMU does not match its video in detail; use the real `official_15` bundle from the submission zip to judge the method.
+- The synthetic example is generated, its IMU does not match its video in detail; use the real takes from the example-data zip to judge the method.
 - Pose estimation (O6) is not implemented.
 
 **Recording with an Xsens DOT and a webcam (optional, Windows only):** install the Movella DOT PC SDK wheel into the venv, see `requirements-record.txt`. The wheel exists only for Python 3.7 to 3.10 and needs `numpy<2`, which `requirements.txt` already pins.
