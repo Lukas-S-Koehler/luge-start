@@ -215,7 +215,6 @@ class App:
             self.window.update_idletasks()
             self._kept_geometry = self.window.wm_geometry()
             self.keep_button.configure(text="Release size")
-            self.set_status(f"Window size kept ({self._kept_geometry}); it is restored after a desktop switch.")
         else:
             self._kept_geometry = None
             self.keep_button.configure(text="Keep this size")
