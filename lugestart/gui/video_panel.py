@@ -57,7 +57,7 @@ class VideoPanel:
         self.slider = ttk.Scale(self.frame, from_=0.0, to=1.0, variable=self.slider_var,
                                 command=self._on_slider)
         self.slider.pack(fill="x", padx=4, pady=(2, 2))
-        ttk.Label(self.frame, text="Click a plot to jump there.\nThe orange line in the plots is this frame.",
+        ttk.Label(self.frame, text="Click a plot to jump there.\nThe black line in the plots is this frame.",
                   justify="left", foreground="#555").pack(anchor="w", padx=4, pady=(0, 4))
 
     # ---- data ---------------------------------------------------------------

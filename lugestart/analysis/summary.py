@@ -68,19 +68,43 @@ def start_summary(track: MarkerTrack | None, imu_synced: ImuRecording | None,
             v = np.abs(np.diff(track.x_px))[both] / dt[both]
             rows.append(("peak marker speed (seen frames)", f"{np.percentile(v, 99) * scale:.3g} {unit}/s"))
 
-    if imu_synced is not None and t_ext is not None:
-        t = imu_synced.t_s
-        a = lowpass(imu_synced.acc[:, 0].astype(float), t, ACC_LOWPASS_HZ)
-        a = a - float(np.median(a[: max(5, int(np.searchsorted(t, t[0] + 1.0)))]))   # offset at rest
-        push = (t >= t_ext) & (t <= t_ext + PUSH_WINDOW_S)
-        if push.sum() > 5:
-            seg_t, seg_a = t[push], a[push]
-            k = int(np.argmax(np.abs(seg_a)))
-            rows.append(("push: peak acceleration (IMU)", f"{abs(seg_a[k]):.2f} m/s^2 at {seg_t[k]:.2f} s"))
-            sign = np.sign(seg_a[k])
-            same = sign * seg_a > 0                                   # the push phase: one direction
-            end = np.argmax(~same[k:]) + k if (~same[k:]).any() else len(seg_a)
-            begin = k - (np.argmax(~same[:k + 1][::-1]) if (~same[:k + 1]).any() else k)
-            dv = abs(trapezoid(seg_a[begin:end], seg_t[begin:end]))
-            rows.append(("push: speed gained (IMU)", f"{dv:.2f} m/s in {seg_t[end - 1] - seg_t[begin]:.2f} s"))
+    push = push_phase(imu_synced, t_ext) if imu_synced is not None and t_ext is not None else None
+    if push is not None:
+        rows.append(("push: peak acceleration (IMU)", f"{push.peak_acc_ms2:.2f} m/s^2 at {push.peak_s:.2f} s"))
+        rows.append(("push: speed gained (IMU)", f"{push.speed_gain_ms:.2f} m/s in {push.end_s - push.begin_s:.2f} s"))
     return StartSummary(rows)
+
+
+@dataclass
+class PushPhase:
+    """The final push as the IMU sees it (video clock, sled frame)."""
+    begin_s: float
+    end_s: float
+    peak_s: float
+    peak_acc_ms2: float
+    speed_gain_ms: float
+
+
+def forward_acc_ms2(imu_synced: ImuRecording) -> np.ndarray:
+    """IMU acceleration along the direction of travel, low-passed, offset at rest removed (m/s^2)."""
+    t = imu_synced.t_s
+    a = lowpass(imu_synced.acc[:, 0].astype(float), t, ACC_LOWPASS_HZ)
+    return a - float(np.median(a[: max(5, int(np.searchsorted(t, t[0] + 1.0)))]))
+
+
+def push_phase(imu_synced: ImuRecording, t_ext: float) -> PushPhase | None:
+    """The push: the largest acceleration within PUSH_WINDOW_S after max extension, extended both
+    ways while the acceleration keeps its sign. The speed gain integrates it over that span only,
+    where drift is small. None if the IMU does not cover the window."""
+    t, a = imu_synced.t_s, forward_acc_ms2(imu_synced)
+    push = (t >= t_ext) & (t <= t_ext + PUSH_WINDOW_S)
+    if push.sum() <= 5:
+        return None
+    seg_t, seg_a = t[push], a[push]
+    k = int(np.argmax(np.abs(seg_a)))
+    sign = np.sign(seg_a[k])
+    same = sign * seg_a > 0                                   # the push phase: one direction
+    end = np.argmax(~same[k:]) + k if (~same[k:]).any() else len(seg_a)
+    begin = k - (np.argmax(~same[:k + 1][::-1]) if (~same[:k + 1]).any() else k)
+    dv = abs(trapezoid(seg_a[begin:end], seg_t[begin:end]))
+    return PushPhase(float(seg_t[begin]), float(seg_t[end - 1]), float(seg_t[k]), float(abs(seg_a[k])), float(dv))

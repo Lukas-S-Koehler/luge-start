@@ -1,0 +1,9 @@
+# Core packages for Python 3.13 and newer (the pins in requirements.txt have no wheels there).
+# These are the versions the team runs the app with on macOS, Python 3.14 (2026-12-09).
+numpy==2.5.4
+scipy==1.18.1
+pandas==3.1.1
+matplotlib==3.11.2
+pillow==13.0.0
+opencv-contrib-python==5.0.0.93
+pytest==9.2.0
