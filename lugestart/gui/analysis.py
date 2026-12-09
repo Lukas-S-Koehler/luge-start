@@ -65,22 +65,33 @@ class AnalysisTab:
         top.pack(fill="x", pady=(0, 4))
         ttk.Button(top, text="Open bundle", command=self.app.on_open_bundle).pack(side="left", padx=4)
         ttk.Button(top, text="Save bundle", command=self.app.on_save_bundle).pack(side="left", padx=4)
-        ttk.Label(top, text="marker size [mm]").pack(side="left", padx=(14, 2))
+        ttk.Button(top, text="Compare...", command=self.open_compare).pack(side="left", padx=(14, 4))
+        self.advanced_var = tk.BooleanVar(value=False)
+        self.advanced_toggle = ttk.Checkbutton(top, text="Advanced  ▾", style="Toolbutton",
+                                               variable=self.advanced_var, command=self._toggle_advanced)
+        self.advanced_toggle.pack(side="left", padx=(14, 4))
+
+        # Rarely needed settings, folded away (same idea as the Measurement tab).
+        self.advanced_panel = ttk.Frame(parent)
+        ttk.Label(self.advanced_panel, text="marker size [mm]").pack(side="left", padx=(4, 2))
         self.size_var = tk.StringVar(value="")
-        size_entry = ttk.Entry(top, textvariable=self.size_var, width=6)
+        size_entry = ttk.Entry(self.advanced_panel, textvariable=self.size_var, width=6)
         size_entry.pack(side="left")
         size_entry.bind("<Return>", lambda _e: self.refresh())
         size_entry.bind("<FocusOut>", lambda _e: self.refresh())
-        ttk.Label(top, text="(printed side of the black square; gives m, m/s, m/s² instead of px)").pack(side="left", padx=4)
-        ttk.Label(top, text="check axis").pack(side="left", padx=(14, 2))
+        ttk.Label(self.advanced_panel, text="(gives m instead of px)").pack(side="left", padx=4)
+        self.more_plots_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(self.advanced_panel, text="more plots (IMU acceleration, sync check)",
+                        variable=self.more_plots_var, command=self._on_more_plots).pack(side="left", padx=(14, 4))
+        ttk.Label(self.advanced_panel, text="check axis").pack(side="left", padx=(10, 2))
         self.axis_var = tk.StringVar(value="x")
-        axis_box = ttk.Combobox(top, textvariable=self.axis_var, values=["x", "y", "z"], width=3, state="readonly")
+        axis_box = ttk.Combobox(self.advanced_panel, textvariable=self.axis_var, values=["x", "y", "z"],
+                                width=3, state="readonly")
         axis_box.pack(side="left")
         axis_box.bind("<<ComboboxSelected>>", lambda _e: self.refresh())
         self.flip_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(top, text="flip IMU sign", variable=self.flip_var, command=self.refresh).pack(side="left", padx=8)
-
-        ttk.Button(top, text="Compare...", command=self.open_compare).pack(side="left", padx=(14, 4))
+        ttk.Checkbutton(self.advanced_panel, text="flip IMU sign", variable=self.flip_var,
+                        command=self.refresh).pack(side="left", padx=8)
 
         self.badge = tk.Label(parent, text="Sync: not done", anchor="w", padx=8, pady=2, bg="#e0e0e0", fg="black")
         self.badge.pack(fill="x", pady=(0, 4))
@@ -124,16 +135,40 @@ class AnalysisTab:
         ttk.Label(left, textvariable=self.info_var, wraplength=VIDEO_WIDTH_PX, justify="left").pack(anchor="w", pady=6)
 
         self.figure = Figure(figsize=(5.5, 7), tight_layout=True)
-        self.ax_pos = self.figure.add_subplot(5, 1, 1)
-        self.ax_speed = self.figure.add_subplot(5, 1, 2, sharex=self.ax_pos)
-        self.ax_acc = self.figure.add_subplot(5, 1, 3, sharex=self.ax_pos)
-        self.ax_alpha = self.figure.add_subplot(5, 1, 4, sharex=self.ax_pos)
-        self.ax_val = self.figure.add_subplot(5, 1, 5, sharex=self.ax_pos)
-        self.ax_omega = self.ax_alpha.twinx()
+        self._build_axes()
         self.canvas = FigureCanvasTkAgg(self.figure, master=body)
         self.canvas.get_tk_widget().pack(side="left", fill="both", expand=True)
         self.canvas.mpl_connect("button_press_event", self._on_plot_mouse)
         self.canvas.mpl_connect("motion_notify_event", self._on_plot_mouse)
+
+    def _build_axes(self) -> None:
+        """Default: marker position, speed, alpha/omega (what a coach reads from a start).
+        "More plots" adds the IMU x-z acceleration and the marker-vs-IMU sync check."""
+        self.figure.clear()
+        more = self.more_plots_var.get()
+        rows = 5 if more else 3
+        self.ax_pos = self.figure.add_subplot(rows, 1, 1)
+        self.ax_speed = self.figure.add_subplot(rows, 1, 2, sharex=self.ax_pos)
+        self.ax_alpha = self.figure.add_subplot(rows, 1, 3, sharex=self.ax_pos)
+        self.ax_acc = self.figure.add_subplot(rows, 1, 4, sharex=self.ax_pos) if more else None
+        self.ax_val = self.figure.add_subplot(rows, 1, 5, sharex=self.ax_pos) if more else None
+        self.ax_omega = self.ax_alpha.twinx()
+
+    def _shown_axes(self) -> list:
+        """The plots currently shown, top to bottom (without the omega twin axis)."""
+        return [ax for ax in (self.ax_pos, self.ax_speed, self.ax_alpha, self.ax_acc, self.ax_val) if ax is not None]
+
+    def _on_more_plots(self) -> None:
+        self._build_axes()
+        self.refresh()
+
+    def _toggle_advanced(self) -> None:
+        if self.advanced_var.get():
+            self.advanced_panel.pack(fill="x", pady=(0, 4), before=self.badge)
+            self.advanced_toggle.configure(text="Advanced  ▴")
+        else:
+            self.advanced_panel.pack_forget()
+            self.advanced_toggle.configure(text="Advanced  ▾")
 
     # ---- data from the app ----------------------------------------------
 
@@ -388,7 +423,7 @@ class AnalysisTab:
         t0, t1 = self._time_range()
         self.slider.configure(from_=t0, to=max(t1, t0 + 1e-3))
 
-        for ax in (self.ax_pos, self.ax_speed, self.ax_acc, self.ax_alpha, self.ax_omega, self.ax_val):
+        for ax in self._shown_axes() + [self.ax_omega]:
             ax.clear()
         self.ax_omega.yaxis.set_label_position("right")   # clear() puts the twin axis back on the left
         self.ax_omega.yaxis.tick_right()
@@ -408,21 +443,22 @@ class AnalysisTab:
             self._placeholder(self.ax_speed, "")
 
         if imu is not None:
-            lin = linear_acc_xz(imu, self._pitch(imu))
-            self.ax_acc.plot(imu.t_s, lin[:, 0], label="x", linewidth=0.9)
-            self.ax_acc.plot(imu.t_s, lin[:, 1], label="z", linewidth=0.9)
-            self.ax_acc.legend(loc="upper right", ncol=2, fontsize=8)
-            self.ax_acc.set_ylabel("lin. acc x-z\n[m/s^2]")
+            if self.ax_acc is not None:
+                lin = linear_acc_xz(imu, self._pitch(imu))
+                self.ax_acc.plot(imu.t_s, lin[:, 0], label="x", linewidth=0.9)
+                self.ax_acc.plot(imu.t_s, lin[:, 1], label="z", linewidth=0.9)
+                self.ax_acc.legend(loc="upper right", ncol=2, fontsize=8)
+                self.ax_acc.set_ylabel("lin. acc x-z\n[m/s^2]")
             self.ax_alpha.plot(imu.t_s, self._pitch(imu), color="#005f73", linewidth=1.0)
             self.ax_omega.plot(imu.t_s, imu.gyr[:, 1], color="#ae2012", linewidth=0.8, alpha=0.8)
             self.ax_alpha.set_ylabel("alpha [deg]", color="#005f73")
             self.ax_omega.set_ylabel(f"omega [{imu.gyr_unit}]", color="#ae2012")
         else:
-            self._placeholder(self.ax_acc, "no IMU data")
             self._placeholder(self.ax_alpha, "no IMU data")
-        self._plot_validation(imu)
+        if self.ax_val is not None:
+            self._plot_validation(imu)
 
-        all_axes = (self.ax_pos, self.ax_speed, self.ax_acc, self.ax_alpha, self.ax_val)
+        all_axes = self._shown_axes()
         if self.app.sync is not None:
             for ax in all_axes:
                 ax.axvline(self.app.sync.video_event.t_s, color="#bb3e03", linestyle="--", linewidth=1.0)
@@ -433,7 +469,9 @@ class AnalysisTab:
                 ax.axvline(annotation.t_s, color="#6a4c93", linestyle=":", linewidth=1.3)
             self.ax_pos.text(annotation.t_s, 1.0, " " + annotation.label, rotation=90, va="bottom", ha="right",
                              fontsize=8, color="#6a4c93", transform=self.ax_pos.get_xaxis_transform())
-        self.ax_val.set_xlabel("time on the video clock [s]")
+        for ax in all_axes[:-1]:
+            ax.tick_params(labelbottom=False)         # one time axis at the bottom is enough
+        all_axes[-1].set_xlabel("time on the video clock [s]")
         self.ax_pos.set_xlim(t0, t1)
 
         self._cursor_lines = [ax.axvline(self.cursor_s, color=CURSOR_COLOUR, linewidth=1.2) for ax in all_axes]
