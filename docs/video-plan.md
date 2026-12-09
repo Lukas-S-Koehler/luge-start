@@ -85,9 +85,9 @@ Key facts to have ready (from the 10 official takes, 2026-12-09): sync offset -0
 | ID | Where in the video | Named aloud? |
 |---|---|---|
 | M1 IMU alpha, omega, x-z | Clip 4 | [ ] |
-| M2 marker x, y | Clip 3 | [ ] |
-| M3 sync | Clip 5 | [ ] |
-| M4 measurement tab, synced signals | Clip 5 | [ ] |
+| M2 marker x, y | Clip 3c | [ ] |
+| M3 sync | Clip 3b | [ ] |
+| M4 measurement tab, synced signals | Clip 4 | [ ] |
 | O1 synced video in the measurement tab | Clip 5b | [ ] |
 | O2 save button | Clip 8 | [ ] |
 | O3 markers | Clip 7 | [ ] |

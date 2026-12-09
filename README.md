@@ -5,7 +5,7 @@ Course project for **Device Development in Top-Class Sports** (MCI, WS2026). We 
 Context for humans and for Claude Code: start with [`CLAUDE.md`](CLAUDE.md).
 
 ## Quick Start (no sensor, no camera needed)
-Needs **Python 3.10** with Tkinter (python.org installers include it). Tested on Windows 11 and macOS.
+Needs **Python 3.10 or newer** with Tkinter (python.org installers include it). Tested on Windows 11 (Python 3.10, `requirements.txt`) and macOS (Python 3.14, `requirements-py313.txt`, picked automatically by `run.sh` for Python 3.13+).
 
 **Windows:** double-click `run.bat` (or run it in a terminal). On first run it creates `.venv`, installs `requirements.txt` and opens the app on the example recording in `samples/synthetic_start`.
 
@@ -27,19 +27,18 @@ python main.py samples/synthetic_start
 The synthetic example contains no people (a marker moving like a start, an IMU file derived from the same motion, IMU clock 0.40 s ahead of the video). Rebuild it with `python tools/make_sample.py`.
 
 ## Using the app (2 minutes)
-1. **Measurement tab, Open recording...** (or **Open bundle...**): the marker is tracked in every frame (ArUco marker 42, OpenCV). The info line shows video length, fps, the share of frames with the marker and the IMU rate.
-2. **Synchronise**: the IMU time axis is shifted onto the video clock. The green badge shows the offset and the method. **Manual sync** (click the same moment in the marker and the IMU plot) is the fallback.
-3. The four plots, on one time axis after the sync. **One coordinate system for both sensors:** x = direction of travel (set by the final push), up = positive. The camera's image axes (x right, y down) are flipped to match, and the IMU is rotated to match.
-   - **a x-z** (M1): sled acceleration along the direction of travel (a_x) and up (a_z), gravity removed. Pale = raw (wheel vibration), bold = 3 Hz low-pass.
-   - **alpha** (M1): pitch angle of the IMU, which sits on the sprung seat; its level is the mounting tilt.
-   - **omega** (M1): pitch rate measured by the gyroscope (gyro offset removed).
-   - **marker x, y** (M2): position from the start in pixels, x along the direction of travel, y up (the IMU's z). Grey bands = marker lost (motion blur in the fast push).
-   - Vertical lines: automatic landmarks (movement start, **max extension** = furthest point back before the push, peak speed).
-4. **Synchronised video** (O1), left of the plots: play, step, slider; the orange line in every plot is the frame shown; click a plot to jump the video there.
-5. **Analysis tab** (O3-O5): full video player synchronised with the plots, a **start summary** (rocking phase, pull-back at max extension, push acceleration and the speed it adds, measured by the IMU because the camera loses the marker in the push) (slider, play, step, click a plot to jump; a vertical line shows the current frame), three plots along the direction of travel (position, velocity, and acceleration from video and IMU on top of each other, with their agreement r: the visible check of the sync), markers (add at cursor, rename, delete; saved with the data), **Save bundle** / **Open bundle** (one folder with video, IMU, tracking, sync and marks), **Compare...** two starts aligned on the max-extension landmark. "Advanced" has the marker size (gives metres instead of pixels) and extra plots (alpha, omega).
+1. **Measurement tab, Open recording...** (or **Open bundle...**): the marker is tracked in every frame (ArUco marker 42, OpenCV), then the recording is **synchronised automatically**. The info line shows video length, fps, the share of frames with the marker and the IMU rate.
+2. **Sync badge** (green = good): how far the IMU time axis was shifted onto the video clock, and how well video and IMU acceleration agree (correlation r over the rocking). **Synchronise** re-runs it; **Manual sync** (click the same moment in the marker and the IMU plot) is the fallback.
+3. The plots, on one time axis (the video clock). **One coordinate system for both sensors:** x = direction of travel (set by the final push), z = up. The camera's image axes (x right, y down) are flipped to match, and the IMU is rotated to match. A strip on top names the phases (rest, rocking, push, glide); the dashed line is **max extension**, the furthest point back before the push (the sync landmark).
+   - **M2 marker position**: x and z from the start, in metres (scale from the 150 mm marker, about 2.7 mm/px; editable under Analysis > Advanced). z stays flat: level floor. Hatched bands = marker lost (motion blur in the fast push).
+   - **M1 acceleration**: a_x (travel) and a_z (up), gravity removed. Faint = raw (wheel vibration), bold = 3 Hz low-pass; the y-axis is scaled to the bold line.
+   - **M1 seat pitch**: change from the still start (delta theta, + = nose up). The sensor sits about 11 deg tilted on the sprung seat; the movement adds 1-2 deg.
+   - **M1 pitch rate** omega_y about the lateral axis (gyro offset removed).
+4. **Synchronised video** (O1), left of the plots: play, step, slider; the black line in every plot is the frame shown; click a plot to jump the video there. **Keep this size** remembers the window size and place (useful on an external monitor when switching desktops).
+5. **Analysis tab** (O3-O5): full video player synchronised with the plots, a **start summary** (rocking phase, pull-back at max extension, push acceleration and the speed it adds), three plots along x in SI units: position, velocity (video, plus the IMU acceleration integrated through the push where the camera loses the marker) and acceleration from video and IMU on top of each other, with r and the IMU/video amplitude ratio during rocking (the visible check of the sync and of both sensors). Markers (add at cursor, rename, delete; saved with the data), **Save bundle** / **Open bundle** (one folder with video, IMU, tracking, sync and marks), **Compare...** two starts aligned on max extension. "Advanced": marker size and extra plots (pitch, pitch rate).
 
 ## How the synchronisation works
-IMU and camera have separate clocks, so one time offset is unknown. The marker x gives the sled acceleration in the video (x differentiated twice); the IMU measures the same acceleration along its forward axis. Both are low-passed at 2 Hz (the rocking is about 0.3-1 Hz, wheel vibration is far above), and the time shift with the highest correlation wins. It is a pure time shift: the signals are not changed. The rocking phase before the push is enough, so the sync works although the marker is lost in the fast push. The IMU forward axis is found automatically (on the official set-up the sensor's -y points forward); the IMU is then shown in the sled frame. Result on 10 official takes: all GOOD, correlation 0.95-1.00, offsets -0.03 to -0.13 s. If the correlation is doubtful, the app falls back to the event method (max extension in both signals) and finally to manual sync. Details and evidence: [`docs/decisions.md`](docs/decisions.md).
+IMU and camera have separate clocks, so one time offset is unknown. The marker x gives the sled acceleration in the video (x differentiated twice); the IMU measures the same acceleration along its forward axis. Both are low-passed at 2 Hz (the rocking is about 0.3-1 Hz, wheel vibration is far above), and the time shift with the highest correlation wins. It is a pure time shift: the signals are not changed. The rocking phase before the push is enough, so the sync works although the marker is lost in the fast push. The IMU forward axis is found automatically; the IMU is then shown in the sled frame. Result on 10 official takes: all GOOD, correlation 0.95-1.00, offsets -0.03 to -0.13 s. If the correlation is doubtful, the app falls back to the event method (max extension in both signals) and finally to manual sync. Details and evidence: [`docs/decisions.md`](docs/decisions.md).
 
 ## Results on the official takes
 Ten starts recorded with the official set-up (two laptops). `python tools/results_report.py data/ --out docs/results` rebuilds the figures.
@@ -50,8 +49,9 @@ Ten starts recorded with the official set-up (two laptops). `python tools/result
 More: [`correlation_curve.png`](docs/results/correlation_curve.png) (one clear best shift), [`pitch_filter.png`](docs/results/pitch_filter.png) (why alpha needs a long filter time constant), [`tracking_coverage.png`](docs/results/tracking_coverage.png) (where the marker is lost), [`summary.csv`](docs/results/summary.csv).
 
 ## Known limits
-- The marker is lost by motion blur in the fastest part of the push; velocity and video acceleration are not drawn inside a grey band, the position there is interpolated. A camera with shorter exposure or higher frame rate would close the gap.
-- Units are pixels unless the printed marker size is entered (valid for motion parallel to the image plane).
+- The marker is lost by motion blur in the fastest part of the push; position, velocity and video acceleration are not drawn inside a hatched band. The IMU covers the push. A camera with shorter exposure or higher frame rate would close the gap.
+- The metre scale comes from the marker size and is valid in the marker plane, for motion parallel to the image. Cross-check: fitting video to IMU acceleration gives the same scale within about 5 %.
+- The synthetic example is generated, its IMU does not match its video in detail; use the real `official_15` bundle from the submission zip to judge the method.
 - Pose estimation (O6) is not implemented.
 
 **Recording with an Xsens DOT and a webcam (optional, Windows only):** install the Movella DOT PC SDK wheel into the venv, see `requirements-record.txt`. The wheel exists only for Python 3.7 to 3.10 and needs `numpy<2`, which `requirements.txt` already pins.
